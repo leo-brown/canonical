@@ -82,6 +82,7 @@ if (!defined('CASHFLOW_ROOT')) {
         ><input id="ledger-actuals" type="checkbox" />Include recorded transactions</label
       ></div
     ></div
+  ><p id="ledger-monzo-setup" class="ledger-basis" hidden>To view recorded bank transactions, <a href="<?php echo htmlspecialchars(cf_base_path() . '/settings.php#monzo-settings', ENT_QUOTES, 'UTF-8'); ?>">connect Monzo in Settings</a> and approve access in the Monzo app.</p
   ><p id="ledger-basis" class="ledger-basis"></p
   ><details id="ledger-dd-source" class="ledger-source" hidden
     ><summary>Direct Debit timing and reconciliation</summary><p id="ledger-dd-detail"></p></details

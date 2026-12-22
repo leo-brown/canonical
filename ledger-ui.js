@@ -3,14 +3,15 @@
   'use strict';
   root.CanonicalLedgerUI = {
     create({ $, api, esc, money, precise, dateName, getState, remember, saved = {} }) {
-      let bank = saved.cashBasis === 'xero-v1' ? saved.bank || 'all' : 'all',
+      let bank = ['xero-v1', 'monzo-v1'].includes(saved.cashBasis) ? saved.bank || 'all' : 'all',
         includeActual = saved.includeActual === true,
+        monzoDefaultPending = saved.cashBasis !== 'monzo-v1',
         limit = 200,
         key = '',
         data = null,
         token = 0,
         statement = null;
-      const preferences = () => ({ bank, includeActual, cashBasis: 'xero-v1' });
+      const preferences = () => ({ bank, includeActual, cashBasis: monzoDefaultPending ? 'xero-v1' : 'monzo-v1' });
       function draw() {
         const { actuals, plan, model } = getState();
         const monzo = actuals.provider === 'monzo';
@@ -150,6 +151,11 @@
       async function render(more = false) {
         const s = getState();
         if (!s.model) return;
+        if (s.actuals.provider === 'monzo' && monzoDefaultPending) {
+          includeActual = true;
+          monzoDefaultPending = false;
+          if (bank !== 'all' && !s.actuals.cash_accounts.some(account => account.id === bank)) bank = 'all';
+        }
         const run = ++token,
           first = s.model.months[0] + '-01',
           to = CashflowRules.dayInMonth(s.model.months.at(-1), 31),

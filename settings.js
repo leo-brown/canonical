@@ -2,7 +2,7 @@
 const form = document.getElementById('settings-form'),
   fields = document.getElementById('settings-fields'),
   status = document.getElementById('settings-status');
-let revision = 0, moduleNames = [];
+let revision = 0, moduleNames = [], savedMonzo = {};
 const featureLabels = {valuation: 'Valuation', strategy: 'Strategy', pipeline: 'Sales pipeline', sales_models: 'Sales assumptions', director_pay: 'Director pay', cost_review: 'Cost review', household: 'Household buffer'};
 async function request(data) {
   const response = await fetch(form.dataset.api, {
@@ -46,6 +46,7 @@ function render(data) {
   }))
     if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value;
   const monzo = data.monzo || {};
+  savedMonzo = monzo;
   for (const name of ['client_id', 'redirect_uri', 'report_start'])
     form.elements['monzo_' + name].value = monzo[name] || '';
   if (!form.elements.monzo_redirect_uri.value && location.protocol === 'https:')
@@ -61,8 +62,8 @@ function render(data) {
     accounts.add(new Option('Previously selected account', id, false, true));
   renderMonzoPrimary(monzo.primary_bank_id || '');
   const enabled = data.modules.monzo?.enabled;
-  document.getElementById('monzo-connection').textContent = monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'Credentials saved. Connect Monzo to authorise access.' : 'Enter your Monzo client credentials.';
-  document.getElementById('monzo-connect').disabled = !data.modules.monzo?.active;
+  document.getElementById('monzo-connection').textContent = monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'Credentials saved. Connect Monzo to authorise access.' : 'Enter the client ID and client secret from Monzo Developer Tools, then click Connect Monzo.';
+  document.getElementById('monzo-connect').disabled = false;
   document.getElementById('monzo-connect').textContent = monzo.connected ? 'Reconnect Monzo' : 'Connect Monzo';
   document.getElementById('monzo-sync').disabled = !enabled || !monzo.connected;
   document.getElementById('monzo-disconnect').disabled = !monzo.connected;
@@ -88,8 +89,7 @@ function render(data) {
   }
   fields.disabled = false;
 }
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
+async function saveSettings() {
   fields.disabled = true;
   status.textContent = 'Saving…';
   try {
@@ -119,10 +119,16 @@ form.addEventListener('submit', async (event) => {
     accountSelectionDirty = false;
     render(result);
     status.textContent = 'Settings saved. No data fetch was started.';
+    return result;
   } catch (error) {
     fields.disabled = false;
     status.textContent = error.message;
+    throw error;
   }
+}
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  await saveSettings().catch(() => {});
 });
 request()
   .then((data) => {
@@ -165,8 +171,35 @@ async function monzoAction(action) {
 }
 const monzoStatus = document.getElementById('monzo-status');
 document.getElementById('monzo-connect').addEventListener('click', async () => {
-  try { const data = await monzoAction('monzo-connect'); location.assign(data.url); }
-  catch (error) { monzoStatus.textContent = error.message; }
+  if (!form.elements.monzo_enabled.checked) {
+    monzoStatus.textContent = 'Enable the Monzo module above first.';
+    form.elements.monzo_enabled.focus();
+    return;
+  }
+  if (!form.elements.monzo_client_id.value.trim()) {
+    monzoStatus.textContent = 'Enter your Monzo Developer Tools client ID above.';
+    form.elements.monzo_client_id.focus();
+    return;
+  }
+  if (!form.elements.monzo_client_secret.value && !savedMonzo.secret_configured) {
+    monzoStatus.textContent = 'Enter the client secret for your Monzo OAuth client above.';
+    form.elements.monzo_client_secret.focus();
+    return;
+  }
+  const button = document.getElementById('monzo-connect');
+  button.setAttribute('aria-busy', 'true');
+  try {
+    await saveSettings();
+    button.disabled = true;
+    monzoStatus.textContent = 'Opening Monzo authorisation…';
+    const data = await monzoAction('monzo-connect');
+    location.assign(data.url);
+  } catch (error) {
+    button.disabled = false;
+    monzoStatus.textContent = error.message;
+  } finally {
+    button.removeAttribute('aria-busy');
+  }
 });
 document.getElementById('monzo-sync').addEventListener('click', async () => {
   try { const data = await monzoAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }

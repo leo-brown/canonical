@@ -71,7 +71,9 @@ function cf_api_get(string $api): void
             cf_json(cf_read('valuation.json', ['schema_version' => 1, 'months' => [], 'annual' => []]));
             break;
         case 'modules':
-            cf_json(cf_modules());
+            $modules = cf_modules();
+            $modules['monzo']['connected'] = cf_monzo_connected(cf_runtime_config());
+            cf_json($modules);
             break;
         case 'settings':
             cf_json(cf_public_settings());

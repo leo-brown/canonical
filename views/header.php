@@ -22,7 +22,8 @@ if (!defined('CASHFLOW_ROOT')) {
     ><button id="retry-save" hidden>Retry save</button
     ><details id="reconciliation" class="reconciliation header-data" hidden></details
     ><button id="plexus-refresh" hidden>Fetch Plexus latest</button
-    ><button id="refresh" hidden class="button button-lime">Fetch Xero latest</button
+    ><a id="monzo-setup" class="button button-lime" href="<?php echo htmlspecialchars(cf_base_path() . '/settings.php#monzo-settings', ENT_QUOTES, 'UTF-8'); ?>" hidden>Connect Monzo</a>
+    <button id="refresh" hidden class="button button-lime">Fetch Xero latest</button
     ><details class="workspace-options"
       ><summary>More</summary
       ><div class="workspace-options-menu"
