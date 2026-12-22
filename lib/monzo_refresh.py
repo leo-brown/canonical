@@ -208,9 +208,15 @@ def apply_saved_reconciliation():
             rows = []
             for account in index['accounts']:
                 meta = discovered.get(account['id'], {})
+                coverage = account.get('coverage_since')
+                if not coverage:
+                    cache = read(account_cache_path(account['id']), {})
+                    candidate = cache.get('coverage_since') or (cache['ranges'][-1][0] if cache.get('ranges') else None)
+                    if candidate and api.timestamp(candidate).astimezone(ZoneInfo('Europe/London')).date().isoformat() == account['coverage_start']:
+                        coverage = candidate
                 accounts.append({**meta, 'id': account['id'], 'name': account['name'],
                                  'balance': {'balance': round(account['balance'] * 100), 'currency': 'GBP'},
-                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': account.get('coverage_since')}})
+                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage}})
                 for month in account['months']:
                     path = generation / (account['key'] + '--' + month + '.json')
                     if not path.exists():
@@ -218,7 +224,7 @@ def apply_saved_reconciliation():
                     for row in json.loads(path.read_text()):
                         row['_cents'] = round(row['amount'] * 100)
                         rows.append(row)
-            updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state)
+            updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state, combined_from=snapshot.get('monzo_history_from'))
             if updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']:
                 raise ValueError('Reclassification would change recorded balances.')
             prior_accounts = {account['id']: account for account in index['accounts']}

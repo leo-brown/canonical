@@ -113,6 +113,27 @@ class MonzoActuals(unittest.TestCase):
             self.assertTrue(any(node.get('category')=='groceries' for node in updated['nodes']))
             self.assertEqual(json.loads((state/'monzo-reconciliation-status.json').read_text())['status'],'complete')
 
+    def test_reclassification_keeps_legacy_combined_coverage_boundary(self):
+        import monzo_refresh as worker
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            joint = account('acc_joint', 'Joint', 8000, {**tx('a', -1000), 'created':'2025-01-10T13:00:00Z'})
+            joint['cache'].update(coverage_start='2025-01-10', coverage_since='2025-01-10T12:00:00Z')
+            personal = account('acc_personal','Personal',9000, {**tx('b', -500), 'created':'2025-01-11T11:00:00Z'})
+            snapshot, ledger = actuals.build([joint, personal], '2025-01-20', '2025-01-20T12:00:00Z')
+            snapshot.pop('reconciliation_revision')
+            ledger.pop('reconciliation_revision')
+            for a in ledger['accounts']:
+                a.pop('coverage_since')
+            (state/'actuals.json').write_text(json.dumps(snapshot))
+            publish_ledger(state,ledger)
+            with patch.object(worker,'STATE',state):
+                worker.apply_saved_reconciliation()
+            updated = json.loads((state/'actuals.json').read_text())
+            self.assertEqual(updated['monzo_history_from'],'2025-01-11')
+            self.assertEqual(updated['cash_history'],snapshot['cash_history'])
+            self.assertEqual(updated['reconciliation_revision'],0)
+
     def test_category_override_and_pot_are_distinct(self):
         first = account('acc_a', 'Joint', 10000, tx('a', -2500, 'general', 'Council'), tx('b', -2000, 'pots', 'Savings'))
         snapshot, ledger = actuals.build([first], '2025-01-20', '2025-01-20T12:00:00Z', {'Council': 'Council tax'})

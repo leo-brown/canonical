@@ -124,7 +124,7 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None, reconcili
     return assemble(accounts, rows, as_of, imported_at, warnings, reconciliation)
 
 
-def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliation=None):
+def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliation=None, combined_from=None):
     """Each selected account keeps its statement; combined cash uses overlapping coverage."""
     if not accounts:
         raise ValueError('Choose at least one Monzo account.')
@@ -163,6 +163,11 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     if local_start.time() != dt.time() and common_day.isoformat() < as_of:
         common_day += dt.timedelta(days=1)
     common_start = common_day.isoformat()
+    if combined_from and combined_from != common_start:
+        # Older published ledgers lack exact coverage timestamps. Reclassification
+        # retains the combined statement's existing date boundary.
+        common_start = combined_from
+        common_since = dt.datetime.combine(dt.date.fromisoformat(common_start), dt.time(), tzinfo=LONDON)
     if common_since > earliest:
         warnings.append('Combined history starts when all selected accounts have imported coverage; individual statements retain their earlier history.')
     if common_day != local_start.date():
