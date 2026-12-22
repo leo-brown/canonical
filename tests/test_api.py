@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / 'lib'))
 spec = importlib.util.spec_from_file_location('blank_initializer', ROOT/'tools/init.py')
 init = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(init)
@@ -145,6 +146,24 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(none['match_count'], 0)
         self.assertEqual(none['range_total'], 40)
         self.assertEqual(self.request('ledger', {**query, 'search': 'x' * 101})[0], 422)
+
+    def test_monzo_settings_reports_opening_date_and_precise_coverage(self):
+        state = self.work/'data'
+        accounts = [{'id': 'acc_complete', 'name': 'Complete', 'created': '2018-05-05T23:30:00Z'},
+                    {'id': 'acc_partial', 'name': 'Partial', 'created': '2018-05-05T23:30:00Z'}]
+        (state/'monzo-accounts.json').write_text(json.dumps(accounts))
+        ledger_accounts = [{'id': 'acc_complete', 'coverage_start': '2018-05-06', 'coverage_since': '2018-05-05T23:00:00Z', 'months': {'2018-05': {'count': 2}}},
+                           {'id': 'acc_partial', 'coverage_start': '2018-05-06', 'coverage_since': '2018-05-06T12:00:00Z', 'months': {'2018-05': {'count': 1}}}]
+        (state/'ledger-index.json').write_text(json.dumps({'provider': 'monzo', 'accounts': ledger_accounts}))
+        status, settings = self.request('settings')
+        self.assertEqual(status, 200, settings)
+        complete, partial = settings['monzo']['accounts']
+        self.assertEqual(complete['opened_on'], '2018-05-06')
+        self.assertTrue(complete['history_complete'])
+        self.assertEqual(complete['transactions'], 2)
+        self.assertEqual(partial['opened_on'], '2018-05-06')
+        self.assertFalse(partial['history_complete'])
+        self.assertEqual(partial['transactions'], 1)
 
     def test_monzo_main_account_change_during_pending_import_uses_valid_snapshot(self):
         config_file = self.work/'config.json'

@@ -40,11 +40,29 @@ function cf_monzo_public(array $config): array
             $history[$account['id']] = [
                 'history_from' => $account['coverage_start'] ?? ($first ? $first . '-01' : null),
                 'transactions' => array_sum(array_column($months, 'count')),
+                'history_since' => $account['coverage_since'] ?? null,
+                'zero_before_opening' => $account['zero_before_opening'] ?? false,
             ];
         }
     }
+    $london = new DateTimeZone('Europe/London');
     foreach ($accounts as &$account) {
         if (isset($history[$account['id']])) $account += $history[$account['id']];
+        if (!empty($account['created'])) {
+            try {
+                $opening = (new DateTimeImmutable($account['created']))->setTimezone($london)->setTime(0, 0);
+                $account['opened_on'] = $opening->format('Y-m-d');
+                $first = $account['history_from'] ?? null;
+                if (!empty($account['history_since'])) {
+                    $account['history_complete'] = new DateTimeImmutable($account['history_since']) <= $opening->modify('+1 second');
+                } else {
+                    $account['history_complete'] = $first && ($first < $account['opened_on'] || ($first === $account['opened_on'] && !empty($account['zero_before_opening'])));
+                }
+            } catch (Exception $ignore) {
+                // Keep the discovered account available even if old metadata is malformed.
+            }
+        }
+        unset($account['history_since'], $account['zero_before_opening']);
     }
     unset($account);
     return [
@@ -156,7 +174,8 @@ function cf_monzo_exchange(array $m, string $code): array
     curl_close($curl);
     $token = is_string($body) ? json_decode($body, true) : null;
     if ($status !== 200 || !is_array($token) || !is_string($token['access_token'] ?? null) ||
-        !is_string($token['refresh_token'] ?? null) || (int) ($token['expires_in'] ?? 0) <= 0) {
+        $token['access_token'] === '' || !is_string($token['refresh_token'] ?? null) ||
+        $token['refresh_token'] === '' || (int) ($token['expires_in'] ?? 0) <= 0) {
         throw new RuntimeException('Monzo could not exchange the code. Check confidential client credentials and the registered callback URL.');
     }
     return [
@@ -186,6 +205,11 @@ function cf_monzo_callback(): void
     }
     try {
         $lock = cf_monzo_worker_lock();
+    } catch (RuntimeException $e) {
+        header('Location: ' . cf_base_path() . '/settings.php?monzo=busy', true, 303);
+        exit;
+    }
+    try {
         try {
             cf_write('monzo-tokens.json', cf_monzo_exchange($m, $code));
             $request = ['requested_at' => gmdate('c'), 'not_before' => time(), 'provider' => 'monzo', 'auth_mode' => 'oauth'];

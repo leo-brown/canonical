@@ -3,6 +3,13 @@ const form = document.getElementById('settings-form'),
   fields = document.getElementById('settings-fields'),
   status = document.getElementById('settings-status');
 let revision = 0, moduleNames = [], savedMonzo = {};
+const callbackResult = new URLSearchParams(location.search).get('monzo');
+const callbackMessages = {
+  connected: 'Monzo connected. Approve access in the Monzo app to start importing history.',
+  invalid: 'Authorisation expired or was cancelled. Start Connect Monzo again and complete the browser flow in the same browser.',
+  failed: 'Monzo could not complete the connection. Check the confidential OAuth credentials and registered callback URL, then retry.',
+  busy: 'An import was running when Monzo returned. Wait for the update to finish, then reconnect Monzo.',
+};
 const featureLabels = {valuation: 'Valuation', strategy: 'Strategy', pipeline: 'Sales pipeline', sales_models: 'Sales assumptions', director_pay: 'Director pay', cost_review: 'Cost review', household: 'Household buffer'};
 async function request(data) {
   const response = await fetch(form.dataset.api, {
@@ -145,7 +152,7 @@ request()
   .then((data) => {
     render(data);
     status.textContent = '';
-    if (callbackResult === 'invalid' || callbackResult === 'failed') monzoStatus.textContent = callbackResult === 'invalid' ? 'Authorisation expired or was cancelled. Connect Monzo again.' : 'Monzo could not complete the connection. Check the OAuth credentials and callback URL, then retry.';
+    if (callbackMessages[callbackResult] && (callbackResult !== 'connected' || !data.monzo?.status)) monzoStatus.textContent = callbackMessages[callbackResult];
   })
   .catch((error) => {
     status.textContent = error.message;
@@ -163,8 +170,8 @@ function temporaryTokenStatus(monzo) {
 }
 function accountCoverage(account) {
   if (!account.history_from) return 'Waiting for the first import';
-  const opened = account.created?.slice(0, 10);
-  const complete = opened && account.history_from <= opened;
+  const opened = account.opened_on || account.created?.slice(0, 10);
+  const complete = account.history_complete ?? (opened && account.history_from <= opened);
   return `${Number(account.transactions || 0).toLocaleString('en-GB')} transactions • ${complete ? 'complete to account opening' : 'history from ' + account.history_from}${opened && !complete ? ' • opened ' + opened : ''}`;
 }
 function renderMonzoAccountOptions() {
@@ -284,11 +291,6 @@ document.getElementById('monzo-disconnect').addEventListener('click', async () =
   try { render(await monzoAction('monzo-disconnect')); }
   catch (error) { monzoStatus.textContent = error.message; }
 });
-const callbackResult = new URLSearchParams(location.search).get('monzo');
-if (callbackResult) {
-  const messages = { connected: 'Monzo connected. Approve access in the Monzo app, then refresh this page to see the available accounts.', invalid: 'Authorisation expired or was cancelled. Connect Monzo again.', failed: 'Monzo could not complete the connection. Check the OAuth credentials and callback URL, then retry.' };
-  if (messages[callbackResult]) monzoStatus.textContent = messages[callbackResult];
-}
 
 let monzoPollTimer;
 let accountSelectionDirty = false;
@@ -300,7 +302,7 @@ function followMonzoStatus() {
       const data = await request();
       const monzo = data.monzo;
       monzoStatus.textContent = monzo.status || '';
-      document.getElementById('monzo-sync').disabled = !(monzo.connected || monzo.temporary_ready);
+      document.getElementById('monzo-sync').disabled = !form.elements.monzo_enabled.checked || !(monzo.connected || monzo.temporary_ready);
       document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;
       document.getElementById('monzo-temporary-status').textContent = temporaryTokenStatus(monzo);
       if (!accountSelectionDirty) {

@@ -223,6 +223,7 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         ledger_accounts.append({**bank, 'key': hashlib.sha256(account['id'].encode()).hexdigest()[:24],
                                 'opening': position / 100, 'months': bank_months, 'rows': dict(entries),
                                 'coverage_start': account['cache']['coverage_start'],
+                                'coverage_since': coverage_time(account).astimezone(dt.timezone.utc).isoformat(),
                                 'zero_before_opening': zero_before[account['id']]})
     closing_cash = sum(account['balance']['balance'] for account in accounts)
     cash_history = {}
