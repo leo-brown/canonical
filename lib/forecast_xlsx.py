@@ -73,7 +73,7 @@ def validate(data):
             if not isinstance(value, str) or len(value) > 4000:
                 raise ValueError('Invalid row label')
         values = row.get('values')
-        if not isinstance(values, list) or len(values) != len(months) or any(type(n) not in (int, float) or not math.isfinite(n) or abs(n) > 1e12 for n in values):
+        if not isinstance(values, list) or len(values) != len(months) or any((type(n) not in (int, float) or not math.isfinite(n) or abs(n) > 1e12) and not (n is None and kind in ('opening', 'closing', 'total')) for n in values):
             raise ValueError('Invalid cash values')
         while ancestors and ancestors[-1]['depth'] >= depth:
             ancestors.pop()
@@ -133,6 +133,8 @@ class Styles:
 
 
 def cell(ref, value, style=0, formula=None):
+    if value is None:
+        return f'<c r="{ref}" s="{style}"/>'
     if isinstance(value, str):
         # Inline strings deliberately cannot become formulas or external links.
         return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{text(value)}</t></is></c>'
@@ -161,7 +163,7 @@ def write_sheet(stream, data, styles):
         write(f'<c r="{column(i)}2" s="{title}"/>')
     write('</row><row r="3">' + cell('B3', 'Forecast') + cell('C3', data['months'][0] + ' – ' + data['months'][-1], styles.get(font=3)) + '</row><row r="4"/><row r="5">' + cell('B5', 'GBP including VAT', styles.get(font=3)) + cell('C5', 'Whole-month cashflow', styles.get(font=3)) + '</row>')
     models = 'Models: ' + (', '.join(data.get('funding_models', [])) or 'None')
-    write(f'<row r="6" ht="{row_height(models)}" customHeight="1">' + cell('B6', models, styles.get(font=3, wrap=True)) + cell('C6', 'Xero as at ' + data['as_of'], styles.get(font=3)) + '</row>')
+    write(f'<row r="6" ht="{row_height(models)}" customHeight="1">' + cell('B6', models, styles.get(font=3, wrap=True)) + cell('C6', ('Monzo as at ' if data.get('bank_provider') == 'monzo' else 'Xero as at ') + data['as_of'], styles.get(font=3)) + '</row>')
     write('<row r="7">' + cell('B7', 'Cashflow item', styles.get(font=1, fill=2)))
     current = data['as_of'][:7]
     for i, p in enumerate(cols, 3):
@@ -189,7 +191,7 @@ def write_sheet(stream, data, styles):
         write(cell('B'+str(number), label, styles.get(font=int(bold), fill=fill, indent=level, wrap=True)))
         for i, p in enumerate(cols, 3):
             values = [row['values'][j] for j in p['indices']]
-            value = values[0] if row['kind'] == 'opening' else values[-1] if row['kind'] == 'closing' else sum(Decimal(str(v)) for v in values)
+            value = values[0] if row['kind'] == 'opening' else values[-1] if row['kind'] == 'closing' else None if None in values else sum(Decimal(str(v)) for v in values)
             formula = None
             if p['summary']:
                 first, end = column(i-len(p['indices']))+str(number), column(i-1)+str(number)
@@ -212,7 +214,7 @@ def write_xlsx(data, output):
         z.writestr('xl/workbook.xml', XML + f'<workbook xmlns="{NS}" xmlns:r="{REL}"><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Forecast" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">\'Forecast\'!$B$2:${last}${8+len(data["rows"])}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">\'Forecast\'!$1:$8</definedName></definedNames><calcPr calcMode="autoNoTable" iterate="1" iterateCount="100" iterateDelta="0.001"/></workbook>')
         z.writestr('xl/_rels/workbook.xml.rels', XML + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{REL}/styles" Target="styles.xml"/></Relationships>')
         now = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        description = 'Xero updated: ' + data.get('xero_updated', '') + '. Monthly values exported from the selected Canonical forecast. Financial-year totals cover selected months only.'
+        description = ('Monzo updated: ' if data.get('bank_provider') == 'monzo' else 'Xero updated: ') + data.get('xero_updated', '') + '. Monthly values exported from the selected Canonical forecast. Financial-year totals cover selected months only.'
         z.writestr('docProps/core.xml', XML + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Canonical cashflow forecast</dc:title><dc:creator>Canonical</dc:creator><dc:description>'+text(description)+'</dc:description><dcterms:created xsi:type="dcterms:W3CDTF">'+now+'</dcterms:created></cp:coreProperties>')
         with z.open('xl/worksheets/sheet1.xml', 'w') as sheet:
             write_sheet(sheet, data, styles)

@@ -6,12 +6,14 @@
       const { $, money, monthName, dateName, esc, getState, reviewLoanTerms } = deps;
       const baseBasis = $('analysis-panel').querySelector('.analysis-basis').textContent;
       const toggleable = new Set(['revenue', 'cash', 'payments', 'financing']);
+      const canToggle = id => toggleable.has(id) || (typeof id === 'string' && id.startsWith('bank-'));
+      const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
       const preferenceKey = 'canonical.analysis.hidden-series.v1';
       let hiddenSeries = new Set();
       // Visibility belongs to this browser session, never to the saved financial plan.
       try {
         const saved = JSON.parse(sessionStorage.getItem(preferenceKey) || '[]');
-        if (Array.isArray(saved)) hiddenSeries = new Set(saved.filter((id) => toggleable.has(id)));
+        if (Array.isArray(saved)) hiddenSeries = new Set(saved.filter(canToggle));
       } catch {}
       let analysisPlot = null,
         analysisHover = 0,
@@ -104,8 +106,12 @@
         )
           return;
         debt = CanonicalProjections.debt(actuals, plan, model, loanEvidence);
+        const accountBalances = CanonicalAccountBalances.closing(actuals, model);
+        const combinedCash = CanonicalAccountBalances.combined(actuals, model);
+        const cashLabel = accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
+        const known = model.months.map((month, i) => ({month, value: combinedCash[i]})).filter(point => Number.isFinite(point.value));
         $('analysis-panel').querySelector('.analysis-basis').textContent =
-          baseBasis +
+          (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
           (model.equityInfo
             ? ' Closing cash includes the full equity receipt; growth-budget allocations are tracked separately in the equity editor.'
             : '');
@@ -117,27 +123,25 @@
         }
         bufferNote.hidden = !household?.active;
         if (household?.active) {
-          const protection = CanonicalHousehold.summarize(model.months, model.closing, household.buffer);
-          bufferNote.textContent = protection.buffer > 0
+          const protection = CanonicalHousehold.summarize(known.map(point => point.month), known.map(point => point.value), household.buffer);
+          bufferNote.textContent = !known.length ? 'Combined cash history is unavailable in this period.' : protection.buffer > 0
             ? 'Protected household buffer: ' + money(protection.buffer) + ' · First month below buffer: ' + (protection.firstBelow ? monthName(protection.firstBelow) : 'None') + ' · Lowest cash above buffer: ' + money(protection.minimumAbove)
             : 'Set a protected household cash buffer in Settings to track the family safety margin.';
         }
-        const stats = CanonicalAnalysis.summarize(model.months, model.closing);
+        const stats = known.length ? CanonicalAnalysis.summarize(known.map(point => point.month), known.map(point => point.value)) : null;
         const milestone = renderDebtMilestone();
-        $('analysis-summary').innerHTML =
-          `<article class="analysis-metric"><span>Lowest cash point</span><strong><time class="analysis-date" datetime="${model.months[stats.lowIndex]}">${monthName(model.months[stats.lowIndex])}</time></strong><small><span class="analysis-metric-amount ${stats.minimum < 0 ? 'negative' : ''}">${money(stats.minimum)}</span> · month-end balance</small></article><article class="analysis-metric"><span>First cash-positive date</span><strong class="${stats.recoveryIndex < 0 ? 'analysis-metric-message' : ''}">${stats.recoveryIndex < 0 ? 'None' : monthName(model.months[stats.recoveryIndex])}</strong><small>${stats.minimum >= 0 ? 'Cash stays above zero in this view' : 'First positive month-end after the lowest point'}</small></article><article class="analysis-metric analysis-debt-milestone"><span>Debt-free date</span><strong class="${milestone.message ? 'analysis-metric-message' : ''}">${milestone.value}</strong><small>${esc(milestone.detail)}</small></article>`;
-        const endMonth = model.months.at(-1),
-          endCash = model.closing.at(-1);
-        $('analysis-summary').insertAdjacentHTML(
-          'beforeend',
-          `<article class="analysis-metric"><span>Cash on hand at end of projection</span><strong class="${endCash < 0 ? 'negative' : ''}">${money(endCash)}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`,
-        );
-        $('analysis-legend').querySelector('.analysis-cash').textContent = 'Closing cash';
+        $('analysis-summary').innerHTML = stats
+          ? `<article class="analysis-metric"><span>Lowest cash point</span><strong><time class="analysis-date" datetime="${known[stats.lowIndex].month}">${monthName(known[stats.lowIndex].month)}</time></strong><small><span class="analysis-metric-amount ${stats.minimum < 0 ? 'negative' : ''}">${money(stats.minimum)}</span> · month-end balance</small></article><article class="analysis-metric"><span>First cash-positive date</span><strong class="${stats.recoveryIndex < 0 ? 'analysis-metric-message' : ''}">${stats.recoveryIndex < 0 ? 'None' : monthName(known[stats.recoveryIndex].month)}</strong><small>${stats.minimum >= 0 ? 'Cash stays above zero in this view' : 'First positive month-end after the lowest point'}</small></article>`
+          : '<article class="analysis-metric"><span>Combined cash</span><strong class="analysis-metric-message">History unavailable</strong><small>Individual account balances are shown where available.</small></article>';
+        $('analysis-summary').insertAdjacentHTML('beforeend', `<article class="analysis-metric analysis-debt-milestone"><span>Debt-free date</span><strong class="${milestone.message ? 'analysis-metric-message' : ''}">${milestone.value}</strong><small>${esc(milestone.detail)}</small></article>`);
+        const endMonth = model.months.at(-1), endCash = combinedCash.at(-1);
+        $('analysis-summary').insertAdjacentHTML('beforeend',
+          `<article class="analysis-metric"><span>Cash on hand at end of projection</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
         renderFinancingStatus();
 
         const series = [
-          { id: 'revenue', label: 'Revenue', values: model.values.get('sales') || model.months.map(() => 0) },
-          { id: 'cash', label: 'Closing cash', values: model.closing },
+          { id: 'revenue', label: accountBalances.length ? 'Income' : 'Revenue', values: CanonicalAccountBalances.combined(actuals, model, model.values.get('sales') || model.months.map(() => 0)) },
+          { id: 'cash', label: cashLabel, values: combinedCash },
           {
             id: 'payments',
             label: 'Financing payments',
@@ -145,6 +149,10 @@
           },
           { id: 'financing', label: 'Total loans', values: debt.values },
         ];
+        if (accountBalances.length > 1) accountBalances.forEach((account, i) => series.push({
+          id: 'bank-' + account.id.replace(/[^A-Za-z0-9_-]/g, '-'),
+          label: account.name, account: true, color: accountColours[i % accountColours.length], values: account.values,
+        }));
         // Reuse the debt projector's principal balances: these are breakdown curves,
         // never additional funding, cash movements or a second amount in total loans.
         for (const info of model.financingModels || []) {
@@ -167,13 +175,13 @@
         if (legend) {
           legend.innerHTML = series
             .map((s) =>
-              toggleable.has(s.id)
-                ? `<button type="button" class="analysis-key analysis-${s.id}${hiddenSeries.has(s.id) ? ' is-muted' : ''}" data-analysis-series="${s.id}" aria-pressed="${!hiddenSeries.has(s.id)}" title="${hiddenSeries.has(s.id) ? 'Show' : 'Hide'} ${esc(s.label)}">${esc(s.label)}</button>`
+              canToggle(s.id)
+                ? `<button type="button" class="analysis-key analysis-${s.id}${s.account ? ' analysis-account-key' : ''}${hiddenSeries.has(s.id) ? ' is-muted' : ''}" data-analysis-series="${s.id}" aria-pressed="${!hiddenSeries.has(s.id)}" title="${hiddenSeries.has(s.id) ? 'Show' : 'Hide'} ${esc(s.label)}">${esc(s.label)}</button>`
                 : `<span class="analysis-key analysis-${s.id}${s.model ? ' analysis-model-key' : ''}"${s.model ? ` title="${esc(s.label)} loan balance"` : ''}>${esc(s.label)}</span>`,
             )
             .join('');
           series.forEach((s, i) => {
-            if (s.model) legend.children[i].style.color = s.color;
+            if (s.color) legend.children[i].style.color = s.color;
           });
         }
         const visibleSeries = series.filter((s) => !hiddenSeries.has(s.id));
@@ -192,8 +200,8 @@
             s.segments
               .map((points) =>
                 points.length === 1
-                  ? `<circle class="analysis-dot analysis-${s.id}${s.model ? ' analysis-model-dot' : ''}"${s.model ? ` stroke="${s.color}"` : ''} cx="${points[0][0]}" cy="${points[0][1]}" r="3"/>`
-                  : `<polyline class="analysis-line analysis-${s.id}${s.model ? ' analysis-model-line' : ''}"${s.model ? ` stroke="${s.color}"` : ''} points="${points.map((p) => p.join(',')).join(' ')}"/>`,
+                  ? `<circle class="analysis-dot analysis-${s.id}${s.model || s.account ? ' analysis-model-dot' : ''}"${s.color ? ` stroke="${s.color}"` : ''} cx="${points[0][0]}" cy="${points[0][1]}" r="3"/>`
+                  : `<polyline class="analysis-line analysis-${s.id}${s.model || s.account ? ' analysis-model-line' : ''}"${s.color ? ` stroke="${s.color}"` : ''} points="${points.map((p) => p.join(',')).join(' ')}"/>`,
               )
               .join(''),
           )
@@ -217,7 +225,7 @@
         const zero = `<line class="analysis-zero" x1="${plot.left}" x2="${plotRight}" y1="${plot.zero}" y2="${plot.zero}"/><rect class="analysis-zero-badge" x="${plot.left - 61}" y="${plot.zero - 12}" width="52" height="24" rx="6"/><text class="analysis-zero-label" x="${plot.left - 35}" y="${plot.zero + 4}" text-anchor="middle">£0</text>`;
         const markers = renderEventMarkers(plot, visibleSeries);
         $('analysis-chart').innerHTML =
-          `<svg viewBox="0 0 ${plot.width} ${plot.height}" aria-hidden="true">${negativeZone}${grid}${zero}${markers.guides}${lines}${markers.points}${labels}<g id="analysis-hover" hidden><line id="analysis-guide" class="analysis-guide" y1="${plot.top}" y2="${plotBottom}"/>${plot.series.map((s) => `<circle id="analysis-dot-${s.id}" class="analysis-dot analysis-${s.id}${s.model ? ' analysis-model-dot' : ''}"${s.model ? ` stroke="${s.color}"` : ''} r="4"/>`).join('')}</g></svg><div id="analysis-tooltip" class="analysis-tooltip" hidden></div>`;
+          `<svg viewBox="0 0 ${plot.width} ${plot.height}" aria-hidden="true">${negativeZone}${grid}${zero}${markers.guides}${lines}${markers.points}${labels}<g id="analysis-hover" hidden><line id="analysis-guide" class="analysis-guide" y1="${plot.top}" y2="${plotBottom}"/>${plot.series.map((s) => `<circle id="analysis-dot-${s.id}" class="analysis-dot analysis-${s.id}${s.model || s.account ? ' analysis-model-dot' : ''}"${s.color ? ` stroke="${s.color}"` : ''} r="4"/>`).join('')}</g></svg><div id="analysis-tooltip" class="analysis-tooltip" hidden></div>`;
         $('analysis-chart').onpointermove = (event) => {
           const rect = $('analysis-chart').getBoundingClientRect(),
             x = event.clientX - rect.left;
@@ -301,7 +309,7 @@
         tooltip.innerHTML = `<strong>${monthName(model.months[index])}</strong>${plot.series.map((series) => `<div><span class="analysis-key analysis-${series.id}${series.model ? ' analysis-model-key' : ''}">${esc(series.label)}</span><b class="${series.values[index] < 0 ? 'analysis-negative-value' : ''}">${Number.isFinite(series.values[index]) ? money(series.values[index]) : series.model ? 'Not drawn' : 'Not available'}</b></div>`).join('')}`;
         const keys = tooltip.querySelectorAll('.analysis-key');
         plot.series.forEach((s, i) => {
-          if (s.model) keys[i].style.color = s.color;
+          if (s.color) keys[i].style.color = s.color;
         });
         const group = eventGroups.find((g) => g.index === index);
         if (group)
@@ -353,7 +361,7 @@
           debt,
           loanEvidence?.agreements || [],
         ) || []) {
-          if (!visible.has(event.series) || (!showFinancing && !milestones.has(event.type))) continue;
+          if (!visible.has(event.series) || !Number.isFinite(series.find(s => s.id === event.series)?.values[event.index]) || (!showFinancing && !milestones.has(event.type))) continue;
           if (!groups.has(event.index)) groups.set(event.index, []);
           groups.get(event.index).push(event);
         }
@@ -445,7 +453,7 @@
 
       $('analysis-legend').addEventListener('click', (event) => {
         const button = event.target.closest('[data-analysis-series]');
-        if (!button || !toggleable.has(button.dataset.analysisSeries)) return;
+        if (!button || !canToggle(button.dataset.analysisSeries)) return;
         const id = button.dataset.analysisSeries;
         if (hiddenSeries.has(id)) hiddenSeries.delete(id);
         else hiddenSeries.add(id);

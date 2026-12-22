@@ -38,6 +38,7 @@ function cf_frontend_scripts(): array
         'derived-projections.js',
         'view-rendering.js',
         'ledger.js',
+        'account-balances.js',
         'ledger-ui.js',
         'analysis-view.js',
         'forecast-history.js',

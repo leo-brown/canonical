@@ -43,6 +43,9 @@ function cf_runtime_actuals(array $data, ?array $profile = null): array
     }
     require_once __DIR__ . '/presets.php';
     $labels = cf_preset($profile)['roots'];
+    if (($config['workspace_preset'] ?? 'personal') === 'personal' && ($data['provider'] ?? '') === 'monzo') {
+        $data['workspace_preset'] = 'personal';
+    }
     foreach ($data['nodes'] ?? [] as $i => $node) {
         if (isset($labels[$node['id']])) $data['nodes'][$i]['label'] = $labels[$node['id']];
     }

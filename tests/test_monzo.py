@@ -115,3 +115,22 @@ class MonzoActuals(unittest.TestCase):
             self.assertEqual(len(snapshot['cash_accounts']),1)
             self.assertEqual(sum(n.get('transactions',0) for n in snapshot['nodes']),1)
             self.assertEqual(json.loads((state/'sync-status.json').read_text())['status'],'complete')
+
+    def test_existing_snapshot_backfill_is_safe_and_idempotent(self):
+        spec = importlib.util.spec_from_file_location('backfill_balances', ROOT/'tools/backfill-account-balances.py')
+        migrate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migrate)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            first = account('acc_a','Joint',15000,tx('a',-2000,'groceries'))
+            snapshot, statement = actuals.build([first],'2025-01-20','2025-01-20T12:00:00Z')
+            expected = snapshot.pop('account_cash_history')
+            (state/'actuals.json').write_text(json.dumps(snapshot))
+            publish_ledger(state,statement)
+            self.assertIn('Added monthly balance history',migrate.backfill(state))
+            result=json.loads((state/'actuals.json').read_text())
+            self.assertEqual(result['account_cash_history'],expected)
+            self.assertEqual(result['cash'],snapshot['cash'])
+            before=(state/'actuals.json').read_bytes()
+            self.assertIn('already current',migrate.backfill(state))
+            self.assertEqual(before,(state/'actuals.json').read_bytes())

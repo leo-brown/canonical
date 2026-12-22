@@ -6,6 +6,7 @@ from collections import defaultdict
 from zoneinfo import ZoneInfo
 
 from actuals import ROOTS, infer, month_add, ident
+from ledger import account_cash_history
 from .api import timestamp
 
 LONDON = ZoneInfo('Europe/London')
@@ -186,7 +187,8 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
             bank_months[month] = {'count': len(entries[month]), 'amount': amounts[month] / 100, 'opening': position / 100, 'closing': end / 100}
             entries[month].sort(key=lambda row: (row['created'], row['id']))
         ledger_accounts.append({**bank, 'key': hashlib.sha256(account['id'].encode()).hexdigest()[:24],
-                                'opening': position / 100, 'months': bank_months, 'rows': dict(entries)})
+                                'opening': position / 100, 'months': bank_months, 'rows': dict(entries),
+                                'coverage_start': account['cache']['coverage_start']})
     closing_cash = sum(account['balance']['balance'] for account in accounts)
     cash_history = {}
     position = closing_cash
@@ -210,4 +212,6 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
         'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,
     }
-    return snapshot, {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts}
+    ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts}
+    snapshot['account_cash_history'] = account_cash_history(ledger, common_start)
+    return snapshot, ledger

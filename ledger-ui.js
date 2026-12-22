@@ -83,6 +83,7 @@
               ' difference is for comparison only; projections use recorded bank cash. '
             : '') +
           (monzo ? 'All cash accounts matches the graph. Select an individual bank account to view its own transactions and balance. Forecast cash is assigned to the main account selected in Settings.' : 'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.') +
+          (monzo && data.from && data.from > model.months[0] + '-01' && statement.history ? ' Recorded history begins ' + dateName(data.from) + '.' : '') +
           (model.equityInfo
             ? ' The full equity receipt is included in bank cash; growth allocations are tracked separately.'
             : '');
@@ -160,13 +161,27 @@
           first = s.model.months[0] + '-01',
           to = CashflowRules.dayInMonth(s.model.months.at(-1), 31),
           past = to <= s.actuals.as_of,
-          from =
-            includeActual || past
-              ? first
-              : first > s.actuals.as_of
-                ? first
-                : CanonicalCashTiming.add(s.actuals.as_of, 1),
-          nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
+          coverage = s.actuals.provider === 'monzo'
+            ? (bank === 'all' ? s.actuals.monzo_history_from : s.actuals.account_cash_history?.[bank]?.from)
+            : null;
+        if (coverage && (includeActual || past) && to < coverage) {
+          const selector = $('ledger-bank');
+          selector.replaceChildren(new Option('All cash accounts', 'all'));
+          for (const account of s.actuals.cash_accounts || []) selector.add(new Option(account.name, account.id));
+          selector.value = bank;
+          $('ledger-status').textContent = 'Recorded history for this selection begins ' + dateName(coverage) + '. Choose another account or a later date.';
+          $('ledger-basis').textContent = '';
+          $('ledger-summary').replaceChildren();
+          $('ledger-table').replaceChildren();
+          $('ledger-more').hidden = true;
+          data = null;
+          key = '';
+          return;
+        }
+        const from = includeActual || past
+          ? (coverage && coverage > first ? coverage : first)
+          : first > s.actuals.as_of ? first : CanonicalCashTiming.add(s.actuals.as_of, 1);
+        const nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
         try {
           if (nextKey !== key || !data || more) {
             $('ledger-status').textContent = 'Loading cached bank transactions…';

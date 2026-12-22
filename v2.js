@@ -408,13 +408,13 @@ function updateForecastControls() {
   $('view-start').value = model.months[0];
   $('view-month').value = model.months[0].slice(5, 7);
   $('view-year').value = model.months[0].slice(0, 4);
-  $('view-year').min = actuals.months[0].slice(0, 4);
+  $('view-year').min = CanonicalAccountBalances.firstMonth(actuals).slice(0, 4);
   $('view-year').max = R.monthAdd(actuals.as_of, 120).slice(0, 4);
-  $('view-start').min = actuals.months[0];
+  $('view-start').min = CanonicalAccountBalances.firstMonth(actuals);
   $('view-start').max = R.monthAdd(actuals.as_of, 120);
   $('view-range').textContent =
     `${monthName(model.months[0])} – ${monthName(model.months.at(-1))} · Actuals / forecast`;
-  $('earlier').disabled = model.months[0] <= actuals.months[0];
+  $('earlier').disabled = model.months[0] <= CanonicalAccountBalances.firstMonth(actuals);
   const unreviewed = [...model.map.values()].filter(
     (n) =>
       n.kind === 'line' &&
@@ -844,7 +844,7 @@ $('refresh').onclick = async () => {
   }
 };
 function navigateMonth(month) {
-  const min = actuals.months[0],
+  const min = CanonicalAccountBalances.firstMonth(actuals),
     max = R.monthAdd(actuals.as_of, 120);
   const next = month < min ? min : month > max ? max : month;
   if (viewStart === next && model.months[0] === next && model.months.length === plan.horizon) return;
@@ -1011,20 +1011,20 @@ $('export-csv').onclick = () => {
   const label = (s) => quote(/^[=+\-@\t\r]/.test(s) ? "'" + s : s);
   const rows = [
     ['Cashflow item', ...model.months.map(monthName)],
-    ['Opening cash', ...model.opening],
+    ['Opening cash', ...CanonicalAccountBalances.combined(actuals, model, model.opening)],
   ];
   for (const node of model.map.values()) rows.push([pathOf(node), ...model.values.get(node.id)]);
   rows.push(
-    ['Net cash movement', ...model.net],
+    ['Net cash movement', ...CanonicalAccountBalances.combined(actuals, model, model.net)],
     ['Bank reconciliation / opening adjustment', ...model.positionAdjustments],
-    ['Closing cash', ...model.closing],
+    ...CanonicalAccountBalances.closingRows(actuals, model).map(row => [row.name, ...row.values]),
   );
   download(
     'canonical-cashflow.csv',
     rows
       .map((row) =>
         row
-          .map((v, j) => (j === 0 ? label(String(v)) : typeof v === 'number' ? v.toFixed(2) : quote(v)))
+          .map((v, j) => (j === 0 ? label(String(v)) : typeof v === 'number' ? v.toFixed(2) : quote(v ?? '')))
           .join(','),
       )
       .join('\r\n'),
@@ -1362,8 +1362,8 @@ if (!checksView && $('run-checks'))
       if ([1, 6, 12, 24, 36, 48, 60].includes(savedView.horizon)) plan.horizon = savedView.horizon;
       if (/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(savedView.start || ''))
         viewStart =
-          savedView.start < actuals.months[0]
-            ? actuals.months[0]
+          savedView.start < CanonicalAccountBalances.firstMonth(actuals)
+            ? CanonicalAccountBalances.firstMonth(actuals)
             : savedView.start > R.monthAdd(actuals.as_of, 120)
               ? R.monthAdd(actuals.as_of, 120)
               : savedView.start;

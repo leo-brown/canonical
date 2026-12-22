@@ -202,9 +202,9 @@
         const sc = $('forecast-scroll'),
           position = $('forecast-panel').hidden ? s.position : { left: sc.scrollLeft, top: sc.scrollTop },
           totals = (label, series, klass = '') =>
-            `<tr class="total-row ${klass}"><th scope="row">${label}</th>${series.map((v) => `<td class="${v < 0 ? 'negative' : ''}">${money(v)}</td>`).join('')}</tr>`;
+            `<tr class="total-row ${klass}"><th scope="row">${esc(label)}</th>${series.map((v) => `<td class="${v < 0 ? 'negative' : ''}">${Number.isFinite(v) ? money(v) : '—'}</td>`).join('')}</tr>`;
         $('forecast-table').innerHTML =
-          `<caption>Whole-month cashflow, including VAT. Past months are actuals; ${monthName(actuals.as_of.slice(0, 7))} combines recorded Xero transactions and scheduled forecast movements after ${dateName(actuals.as_of)}. Hover a figure for the split.</caption><colgroup><col class="label-column">${model.months.map(() => '<col class="month-column">').join('')}</colgroup><thead><tr><th scope="col">Cashflow item</th>${model.months.map((m) => `<th scope="col" class="${columnClass(m)}">${monthName(m)}<small>${m < actuals.as_of.slice(0, 7) ? 'Actual' : m === actuals.as_of.slice(0, 7) ? 'Actual + forecast' : 'Forecast'}</small></th>`).join('')}</tr></thead><tbody>${totals('Opening cash', model.opening)}${rows.join('')}${totals('Net cash movement', model.net)}${model.positionAdjustments.some((v) => v !== 0) ? totals('Bank reconciliation / opening adjustment', model.positionAdjustments) : ''}${totals('Closing cash', model.closing, 'closing-row')}</tbody>`;
+          `<caption>Whole-month cashflow, including VAT. Past months are actuals; ${monthName(actuals.as_of.slice(0, 7))} combines recorded bank transactions and scheduled forecast movements after ${dateName(actuals.as_of)}. Hover a figure for the split.</caption><colgroup><col class="label-column">${model.months.map(() => '<col class="month-column">').join('')}</colgroup><thead><tr><th scope="col">Cashflow item</th>${model.months.map((m) => `<th scope="col" class="${columnClass(m)}">${monthName(m)}<small>${m < actuals.as_of.slice(0, 7) ? 'Actual' : m === actuals.as_of.slice(0, 7) ? 'Actual + forecast' : 'Forecast'}</small></th>`).join('')}</tr></thead><tbody>${totals('Opening cash', CanonicalAccountBalances.combined(actuals, model, model.opening))}${rows.join('')}${totals('Net cash movement', CanonicalAccountBalances.combined(actuals, model, model.net))}${model.positionAdjustments.some((v) => v !== 0) ? totals('Bank reconciliation / opening adjustment', model.positionAdjustments) : ''}${CanonicalAccountBalances.closingRows(actuals, model).map(row => totals(row.name, row.values, 'closing-row')).join('')}</tbody>`;
         rendered = model;
         fit(
           Number.isFinite(position.column)
@@ -251,7 +251,7 @@
         const s = state();
         const rows = [], total = (id, label, kind, values) =>
           rows.push({ id, label, kind, parent: null, depth: 0, values: [...values] });
-        total('export:opening', 'Opening cash', 'opening', model.opening);
+        total('export:opening', 'Opening cash', 'opening', CanonicalAccountBalances.combined(actuals, model, model.opening));
         function append(node, depth) {
           if (!visible.has(node.id)) return;
           const display = R.presentation(node, plan);
@@ -265,14 +265,16 @@
           for (const child of children.get(node.id) || []) append(child, depth + 1);
         }
         for (const node of children.get(null) || []) append(node, 0);
-        total('export:net', 'Net cash movement', 'total', model.net);
+        total('export:net', 'Net cash movement', 'total', CanonicalAccountBalances.combined(actuals, model, model.net));
         if (model.positionAdjustments.some((v) => v !== 0))
           total('export:adjustment', 'Bank reconciliation / opening adjustment', 'total', model.positionAdjustments);
-        total('export:closing', 'Closing cash', 'closing', model.closing);
+        for (const row of CanonicalAccountBalances.closingRows(actuals, model))
+          total(row.id === 'total' ? 'export:closing' : 'export:closing:' + row.id, row.name, 'closing', row.values);
         return {
           version: 1, months: [...model.months], as_of: actuals.as_of,
           year_end_month: plan.director_pay?.year_end_month || 12,
           xero_updated: actuals.import_completed_at || actuals.data_updated_at || '',
+          ...(actuals.provider === 'monzo' ? { bank_provider: 'monzo' } : {}),
           funding_models: (plan.financing_models || []).filter((m) => m.enabled).map((m) => m.name),
           rows,
         };

@@ -1,0 +1,34 @@
+# Upgrade notes — Monzo and personal account balances
+
+These changes build on canonical commit `0bdcaf1`. The Monzo provider is optional. Business workspaces can keep their existing Xero and Plexus settings and retain the same combined cash forecast.
+
+## Private data contract
+
+- `config.json` accepts a `monzo` settings object and `modules.monzo.enabled`. Installations can enable Monzo or Xero as their bank provider. Existing credentials, dataset directories, primary bank ID and saved rules stay in private storage.
+- `actuals.json` retains `schema_version: 2`. Monzo adds `provider: "monzo"`, `monzo_history_from` and optional `account_cash_history`. The latter maps bank ID to the coverage start and monthly opening/closing balances. Its values are GBP numbers. Missing months have no value.
+- `ledger-index.json` retains its existing generation, accounts, month buckets and date fields. Monzo accounts may additionally carry `coverage_start`. Ledger API responses add the requested `from` date.
+- The Monzo OAuth token, discovered accounts and per-account transaction caches remain private files in `storage.data_dir`. Transaction IDs deduplicate repeated imports. Each account has its own history and statement.
+- Personal Monzo API snapshots include `workspace_preset: "personal"`. Their cashflow shows account-named closing balances and the graph offers individual balance controls. All projected cash changes go to the selected main account, matching the existing individual Ledger forecast. Unknown older account balances are shown as blank.
+- XLSX exports support multiple closing balance rows and missing balance cells. The export protocol remains version 1. Business/Xero exports continue to contain their usual opening and combined closing cash rows.
+
+## Deploy to an existing business installation
+
+1. Back up the private configuration and data directory using the normal private backup process. Keep the Xero cache and saved forecast rules with their existing deployment.
+2. Review the Monzo integration branch against the existing business source in a separate checkout. Apply the source changes together (including `account-balances.js`, its frontend manifest entry and the XLSX writer). Existing business installations may have different source versions, so resolve any source conflicts in staging.
+3. For the standalone release, preserve the existing `storage` and `xero` settings and select the work preset. Ensure the private configuration has `workspace_preset: "work"` and `modules.xero.enabled: true` for the active Xero provider. Keep `modules.monzo.enabled: false` unless intentionally switching that workspace to Monzo. Enable Plexus only with its existing valid connection and account scope. Retain the current access policy and base path.
+4. Run `python3 tools/check.py` in the upgraded checkout. Verify the business dashboard, existing Xero actuals, main account, forecast, Ledger, and export against the retained private data before switching production source.
+5. Restart or reload the existing web/worker deployment if required by the server. No Xero snapshot transformation or database migration is required for these changes. Continue the existing Xero worker schedule.
+
+Do not initialise a new dataset over an existing business installation. The account-balance backfill helper below exits without changing Xero snapshots if invoked for a business installation.
+
+## Upgrade an existing Monzo workspace
+
+The next Monzo sync writes the optional `account_cash_history` field automatically. To populate it immediately from an existing completed Monzo ledger without calling Monzo, run the following as the user that owns private state (for the family installation, `www-data`):
+
+```sh
+python3 tools/backfill-account-balances.py --data-dir /private/path/to/data
+```
+
+This checks that the current ledger and snapshot belong to the same import and holds the normal bank worker lock while replacing the existing snapshot atomically. It is safe to run again. If a sync is running, repeat after it finishes. For older forecast-history snapshots saved before this update, individual balance curves appear only when the optional account history is present.
+
+The upgrade does not recreate bank credentials or change the selected history period. A user must complete Monzo OAuth authorisation to retrieve any missing history.

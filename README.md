@@ -95,3 +95,5 @@ The blank installer defaults to `--preset personal`; use `--preset work` for bus
 Personal categories include income from companies, groceries, transport, housing, utilities and family costs. Add forecast items under these categories using the same rules, projections, ledger and graphs. Savings transfers between managed accounts are not spending.
 
 The family workspace includes an optional protected household cash buffer. Set the target in Settings: Analysis reports the first month below it and the lowest remaining safety margin. This is a threshold, never an expense or a change to bank cash. Only one household workspace is modelled; member permissions and foreign-currency consolidation are not included.
+
+For existing installations, see [Monzo and personal-account upgrade notes](docs/UPGRADE-MONZO-ACCOUNTS.md) for data compatibility and migration steps.

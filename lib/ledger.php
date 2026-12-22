@@ -123,6 +123,7 @@ function cf_ledger_response(array $query): array
     }
     return [
         'as_of' => $index['as_of'],
+        'from' => $from,
         'xero_updated' => $index['xero_updated'],
         'accounts' => array_map(
             fn($a) => [

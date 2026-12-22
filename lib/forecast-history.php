@@ -16,6 +16,7 @@ function cf_history_sources(): array
             glob(CASHFLOW_ROOT . '/lib/*.php'),
             glob(CASHFLOW_ROOT . '/lib/*.py'),
             glob(CASHFLOW_ROOT . '/integrations/xero/*.py'),
+            glob(CASHFLOW_ROOT . '/integrations/monzo/*.py'),
             glob(CASHFLOW_ROOT . '/views/*.php'),
             glob(CASHFLOW_ROOT . '/views/dialogs/*.php'),
             [CASHFLOW_ROOT . '/index.php', CASHFLOW_ROOT . '/.htaccess'],
@@ -63,9 +64,11 @@ function cf_history_inputs(): array
             $files[$name] = file_get_contents($path);
         }
     }
+    $config = cf_runtime_config();
+    $provider = ($config['modules']['monzo']['enabled'] ?? false) ? 'monzo' : 'xero';
     $files['deployment-profile.json'] = cf_history_json([
-        'primary_bank_id' => cf_runtime_config()['xero']['primary_bank_id'] ?? '',
-        'workspace_preset' => cf_runtime_config()['workspace_preset'] ?? 'personal',
+        'primary_bank_id' => $config[$provider]['primary_bank_id'] ?? '',
+        'workspace_preset' => $config['workspace_preset'] ?? 'personal',
     ]);
     return $files;
 }

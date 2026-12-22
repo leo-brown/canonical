@@ -245,6 +245,22 @@ def build_ledger(database, state, snapshot=None):
     return publish_ledger(state, data)
 
 
+def account_cash_history(data, common_start=None):
+    """A compact, optional snapshot of each account's known monthly balances."""
+    history = {}
+    for account in data.get('accounts', []):
+        months = account.get('months', {})
+        if not months:
+            continue
+        first = min(months)
+        start = account.get('coverage_start') or (common_start if common_start and common_start[:7] == first else first + '-01')
+        history[account['id']] = {
+            'from': start,
+            'months': {month: {'opening': row['opening'], 'closing': row['closing']} for month, row in months.items()},
+        }
+    return history
+
+
 def publish_ledger(state, data):
     """Publish normalized provider account rows using the shared generation format."""
     root = state / "ledger-cache"
