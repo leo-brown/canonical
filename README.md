@@ -62,7 +62,7 @@ Both bank adapters support multiple GBP bank accounts. Forecast spending is allo
 
 `CANONICAL_CONFIG_FILE` points to a private JSON file. Its `storage` section locates saved rules, provider caches, evidence and forecast history. Keep these locations outside both the webroot and Git checkout. Example configuration files contain no credentials.
 
-The Monzo adapter discovers personal and joint GBP accounts after OAuth authorisation. Select one or more in Settings, choose the main cash account and optionally override Monzo categories by payee. Monzo permits full historical access shortly after authorisation and limits later requests to recent transactions. The importer retains previously fetched history by transaction ID. The dashboard anchors cash to the available balance of each account.
+The Monzo adapter discovers personal and joint GBP accounts after OAuth authorisation. Select one or more in Settings, choose the main cash account and optionally override Monzo categories by payee. Monzo permits full historical access shortly after authorisation and limits later requests to recent transactions. The importer retains previously fetched history by transaction ID. Settings also supports an approved temporary API Playground token for immediate imports. The dashboard anchors cash to the available balance of each account.
 
 The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Account names and balances are imported data, never source defaults.
 

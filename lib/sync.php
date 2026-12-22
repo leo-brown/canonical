@@ -20,7 +20,8 @@ function cf_bank_provider(): string
 /** Derive refresh eligibility from cached imports without contacting a provider. */
 function cf_daily_sync_status(string $provider): array
 {
-    if (!(cf_modules()[$provider]['active'] ?? false)) return ['status' => 'disabled'];
+    $modules = cf_modules();
+    if (!($modules[$provider]['active'] ?? false) && !($provider === 'monzo' && ($modules['monzo']['enabled'] ?? false) && cf_monzo_temporary_ready())) return ['status' => 'disabled'];
     $plexus = $provider === 'plexus';
     $job = cf_read($plexus ? 'plexus-status.json' : 'sync-status.json', [
         'status' => 'idle',
@@ -51,14 +52,14 @@ function cf_daily_sync_status(string $provider): array
 /** Queue a worker request under its provider lock; provider I/O stays in the workers. */
 function cf_request_sync(string $provider): void
 {
-    if (!(cf_modules()[$provider]['active'] ?? false)) {
+    $modules = cf_modules();
+    if ($provider === 'monzo') {
+        if (!($modules['monzo']['enabled'] ?? false) || !cf_monzo_ready(cf_runtime_config())) cf_json(['error' => 'Enable and connect Monzo, or provide temporary access in Settings.'], 409);
+    } elseif (!($modules[$provider]['active'] ?? false)) {
         cf_json(['error' => 'Enable and configure this module in Settings first.'], 409);
     }
     $plexus = $provider === 'plexus';
     $label = $plexus ? 'Plexus' : ucfirst($provider);
-    if ($provider === 'monzo' && !cf_monzo_connected(cf_runtime_config())) {
-        cf_json(['error' => 'Connect Monzo in Settings first.'], 409);
-    }
     $lockName = $plexus ? 'plexus-request.lock' : 'request.lock';
     $statusName = $plexus ? 'plexus-status.json' : 'sync-status.json';
     $requestName = $plexus ? 'plexus-request.json' : 'refresh-request.json';
@@ -92,6 +93,7 @@ function cf_request_sync(string $provider): void
         }
         cf_history_capture('Before ' . $label . ' refresh');
         $request = ['requested_at' => gmdate('c'), 'not_before' => time()];
+        if ($provider === 'monzo') $request += ['provider' => 'monzo', 'auth_mode' => cf_monzo_connected(cf_runtime_config()) ? 'oauth' : 'temporary'];
         $job = [
             'status' => 'queued',
             'message' => 'Queued. The ' . $label . ' worker will start shortly.',

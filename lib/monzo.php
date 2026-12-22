@@ -16,13 +16,43 @@ function cf_monzo_connected(array $config): bool
     );
 }
 
+function cf_monzo_temporary_ready(): bool
+{
+    $record = cf_read('monzo-playground.json', []);
+    return !empty($record['access_token']);
+}
+
+function cf_monzo_ready(array $config): bool
+{
+    return cf_monzo_connected($config) || cf_monzo_temporary_ready();
+}
+
 function cf_monzo_public(array $config): array
 {
     $m = $config['monzo'] ?? [];
     $accounts = cf_read('monzo-accounts.json', []);
+    $ledger = cf_read('ledger-index.json', []);
+    $history = [];
+    if (($ledger['provider'] ?? '') === 'monzo') {
+        foreach ($ledger['accounts'] ?? [] as $account) {
+            $months = $account['months'] ?? [];
+            $first = $months ? min(array_keys($months)) : null;
+            $history[$account['id']] = [
+                'history_from' => $account['coverage_start'] ?? ($first ? $first . '-01' : null),
+                'transactions' => array_sum(array_column($months, 'count')),
+            ];
+        }
+    }
+    foreach ($accounts as &$account) {
+        if (isset($history[$account['id']])) $account += $history[$account['id']];
+    }
+    unset($account);
     return [
         'client_id' => $m['client_id'] ?? '',
         'secret_configured' => !empty($m['client_secret']),
+        'credential_problem' => cf_monzo_credential_problem($m),
+        'temporary_ready' => cf_monzo_temporary_ready(),
+        'temporary_received_at' => cf_read('monzo-playground.json', [])['received_at'] ?? null,
         'redirect_uri' => $m['redirect_uri'] ?? '',
         'report_start' => $m['report_start'] ?? '2024-01-01',
         'account_ids' => $m['account_ids'] ?? [],
@@ -39,13 +69,10 @@ function cf_monzo_credential_problem(array $settings): ?string
 {
     $id = $settings['client_id'] ?? '';
     $secret = $settings['client_secret'] ?? '';
-    if (preg_match('/^(user_|acc_)/', $id)) {
-        return 'Use the OAuth Client ID from Monzo Developer Tools → Clients (usually starts oauth2client_).';
-    }
-    if (strpos($secret, 'eyJ') === 0 && substr_count($secret, '.') === 2) {
-        return 'Use the confidential Client secret from the same Monzo client. The value entered appears to be a temporary Playground access token.';
-    }
-    return null;
+    $problems = [];
+    if (preg_match('/^(user_|acc_)/', $id)) $problems[] = 'Use the OAuth Client ID from Monzo Developer Tools → Clients (usually starts oauth2client_).';
+    if (strpos($secret, 'eyJ') === 0 && substr_count($secret, '.') === 2) $problems[] = 'The saved secret is a Playground access token. Enter the confidential client secret or use the temporary access token field below.';
+    return $problems ? implode(' ', $problems) : null;
 }
 
 function cf_monzo_validate(array $settings, array $previous): array
@@ -59,7 +86,8 @@ function cf_monzo_validate(array $settings, array $previous): array
     }
     $m['client_id'] = trim($m['client_id']);
     $m['client_secret'] = trim($m['client_secret']);
-    if ($problem = cf_monzo_credential_problem($m)) cf_json(['error' => $problem], 422);
+    $credentialChanged = $m['client_id'] !== ($previous['client_id'] ?? '') || $m['client_secret'] !== ($previous['client_secret'] ?? '');
+    if ($credentialChanged && ($problem = cf_monzo_credential_problem($m))) cf_json(['error' => $problem], 422);
     if ((bool) $m['client_id'] !== (bool) $m['client_secret'] || !cf_date($m['report_start'] ?? null)) {
         cf_json(['error' => 'Monzo requires a client ID, client secret and valid history date.'], 422);
     }
@@ -160,7 +188,7 @@ function cf_monzo_callback(): void
         $lock = cf_monzo_worker_lock();
         try {
             cf_write('monzo-tokens.json', cf_monzo_exchange($m, $code));
-            $request = ['requested_at' => gmdate('c'), 'not_before' => time(), 'provider' => 'monzo'];
+            $request = ['requested_at' => gmdate('c'), 'not_before' => time(), 'provider' => 'monzo', 'auth_mode' => 'oauth'];
             cf_write('refresh-request.json', $request);
             cf_write('sync-status.json', ['status' => 'queued', 'message' => 'Monzo connected. Approve the access request in the Monzo app; history import will begin shortly.', 'requested_at' => $request['requested_at']]);
         } finally {
@@ -184,6 +212,45 @@ function cf_monzo_disconnect(): void
         $request = CASHFLOW_STATE . '/refresh-request.json';
         if ((cf_bank_provider() === 'monzo') && is_file($request)) unlink($request);
         if (cf_bank_provider() === 'monzo') cf_write('sync-status.json', ['status' => 'idle', 'message' => 'Monzo disconnected. Previously imported transactions are retained.']);
+    } finally { fclose($lock); }
+    cf_json(cf_public_settings());
+}
+
+/** Explicit read-only Playground access, independently of the permanent OAuth client. */
+function cf_monzo_playground_import(): void
+{
+    $config = cf_runtime_config();
+    if (!(cf_modules($config)['monzo']['enabled'] ?? false)) cf_json(['error' => 'Enable Monzo in Settings first.'], 409);
+    $raw = file_get_contents('php://input', false, null, 0, 8193);
+    $input = is_string($raw) ? json_decode($raw, true) : null;
+    $token = is_array($input) && is_string($input['access_token'] ?? null) ? trim($input['access_token']) : '';
+    if (strlen($token) > 4096 || preg_match('/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/D', $token) !== 1) {
+        cf_json(['error' => 'Paste the access token shown in the Monzo API Playground.'], 422);
+    }
+    try { $lock = cf_monzo_worker_lock(); }
+    catch (RuntimeException $e) { cf_json(['error' => $e->getMessage()], 409); }
+    try {
+        cf_write('monzo-playground.json', ['access_token' => $token, 'received_at' => time()]);
+        $request = ['requested_at' => gmdate('c'), 'not_before' => time(), 'provider' => 'monzo', 'auth_mode' => 'temporary'];
+        cf_write('refresh-request.json', $request);
+        $job = ['status' => 'queued', 'message' => 'Temporary Monzo import queued. Approve access in the Monzo app if prompted.', 'requested_at' => $request['requested_at']];
+        cf_write('sync-status.json', $job);
+    } finally { fclose($lock); }
+    cf_json($job, 202);
+}
+
+function cf_monzo_playground_forget(): void
+{
+    try { $lock = cf_monzo_worker_lock(); }
+    catch (RuntimeException $e) { cf_json(['error' => $e->getMessage()], 409); }
+    try {
+        $path = CASHFLOW_STATE . '/monzo-playground.json';
+        if (is_file($path) && !unlink($path)) throw new RuntimeException('Temporary Monzo token could not be removed.');
+        $request = cf_read('refresh-request.json', []);
+        if (($request['auth_mode'] ?? '') === 'temporary') {
+            unlink(CASHFLOW_STATE . '/refresh-request.json');
+            cf_write('sync-status.json', ['status' => 'idle', 'message' => 'Temporary access removed. Previously imported transactions are retained.']);
+        }
     } finally { fclose($lock); }
     cf_json(cf_public_settings());
 }

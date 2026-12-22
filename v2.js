@@ -799,7 +799,7 @@ function switchTab(tab, bringIntoView = false) {
     });
 }
 async function checkSync() {
-  if (!providerModules.xero?.active && !providerModules.monzo?.connected) return;
+  if (!providerModules.xero?.active && !providerModules.monzo?.connected && !providerModules.monzo?.temporary_ready) return;
   try {
     const job = await api('sync');
     xeroSyncJob = job;
@@ -1111,10 +1111,11 @@ function renderSourceButton(id, name, stamp, job) {
 function renderSourceButtons() {
   for (const button of document.querySelectorAll('[data-module]')) button.hidden = !providerModules[button.dataset.module]?.active;
   const monzo = providerModules.monzo;
-  const monzoNeedsSetup = monzo?.enabled && !monzo.connected;
+  const monzoReady = monzo?.enabled && (monzo.connected || monzo.temporary_ready);
+  const monzoNeedsSetup = monzo?.enabled && !monzoReady;
   if ($('monzo-setup')) $('monzo-setup').hidden = !monzoNeedsSetup;
   if ($('ledger-monzo-setup')) $('ledger-monzo-setup').hidden = !monzoNeedsSetup;
-  $('refresh').hidden = !providerModules.xero?.active && !(monzo?.active && monzo.connected);
+  $('refresh').hidden = !providerModules.xero?.active && !monzoReady;
   $('plexus-refresh').hidden = !providerModules.plexus?.active;
   renderSourceButton(
     'refresh',

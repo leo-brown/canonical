@@ -52,20 +52,31 @@ function render(data) {
   if (!form.elements.monzo_redirect_uri.value && location.protocol === 'https:')
     form.elements.monzo_redirect_uri.value = new URL('oauth/monzo_callback.php', location.href).href;
   form.elements.monzo_client_secret.value = '';
+  form.elements.monzo_playground_token.value = '';
   form.elements.monzo_category_overrides.value = Object.entries(monzo.category_overrides || {}).map(([payee, category]) => `${payee} = ${category}`).join('\n');
   const accounts = document.getElementById('monzo-accounts');
   const chosen = monzo.account_ids || [];
   const availableAccounts = monzo.accounts || [];
   accounts.replaceChildren();
-  for (const account of availableAccounts) accounts.add(new Option(account.name, account.id, false, chosen.includes(account.id)));
+  for (const account of availableAccounts) {
+    const option = new Option(account.name, account.id, false, chosen.includes(account.id));
+    option.dataset.coverage = accountCoverage(account);
+    accounts.add(option);
+  }
   for (const id of chosen) if (!availableAccounts.some(account => account.id === id))
     accounts.add(new Option('Previously selected account', id, false, true));
+  renderMonzoAccountOptions();
   renderMonzoPrimary(monzo.primary_bank_id || '');
   const enabled = data.modules.monzo?.enabled;
-  document.getElementById('monzo-connection').textContent = monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'Credentials saved. Connect Monzo to authorise access.' : 'Enter the client ID and client secret from Monzo Developer Tools, then click Connect Monzo.';
+  const connection = document.getElementById('monzo-connection');
+  connection.textContent = monzo.credential_problem || (monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'OAuth credentials saved. Connect Monzo to authorise access.' : 'Enter the client ID and client secret from Monzo Developer Tools, then click Connect Monzo.');
+  connection.classList.toggle('monzo-credential-warning', !!monzo.credential_problem);
+  document.getElementById('monzo-temporary-status').textContent = monzo.temporary_ready ? 'Temporary access token saved. Sync now can use it while it remains valid.' : 'Paste a freshly approved token to start an import.';
+  document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;
+  document.getElementById('monzo-playground').disabled = false;
   document.getElementById('monzo-connect').disabled = false;
   document.getElementById('monzo-connect').textContent = monzo.connected ? 'Reconnect Monzo' : 'Connect Monzo';
-  document.getElementById('monzo-sync').disabled = !enabled || !monzo.connected;
+  document.getElementById('monzo-sync').disabled = !enabled || !(monzo.connected || monzo.temporary_ready);
   document.getElementById('monzo-disconnect').disabled = !monzo.connected;
   document.getElementById('monzo-status').textContent = monzo.status || '';
   if (['queued', 'running', 'paused'].includes(monzo.job)) followMonzoStatus();
@@ -144,6 +155,30 @@ form.elements.workspace_preset.addEventListener('change', () => {
   for (const name of Object.keys(featureLabels)) form.elements[name + '_enabled'].checked = (name === 'household') === (form.elements.workspace_preset.value === 'personal');
 });
 
+function accountCoverage(account) {
+  return account.history_from ? `${Number(account.transactions || 0).toLocaleString('en-GB')} transactions • history from ${account.history_from}` : 'Waiting for the first import';
+}
+function renderMonzoAccountOptions() {
+  const container = document.getElementById('monzo-account-options');
+  const select = form.elements.monzo_account_ids;
+  container.replaceChildren();
+  if (!select.options.length) {
+    container.textContent = 'Connect Monzo or import with a temporary token to discover accounts.';
+    return;
+  }
+  for (const option of select.options) {
+    const label = document.createElement('label'); label.className = 'monzo-account-checkbox';
+    const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = option.selected;
+    const detail = document.createElement('span'); detail.textContent = option.text;
+    if (option.dataset.coverage) { const summary = document.createElement('small'); summary.textContent = option.dataset.coverage; detail.append(summary); }
+    label.append(checkbox, detail); container.append(label);
+    checkbox.addEventListener('change', () => {
+      option.selected = checkbox.checked;
+      accountSelectionDirty = true;
+      renderMonzoPrimary(form.elements.monzo_primary_bank_id.value);
+    });
+  }
+}
 function renderMonzoPrimary(value = '') {
   const primary = form.elements.monzo_primary_bank_id;
   primary.replaceChildren(new Option('Automatic', ''));
@@ -159,12 +194,12 @@ function monzoOverrides(text) {
   });
   return Object.fromEntries(pairs);
 }
-async function monzoAction(action) {
+async function monzoAction(action, payload = {}) {
   const url = new URL(form.dataset.api, location.href);
   url.searchParams.set('api', action);
   const response = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: {
     'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content,
-  }, body: '{}' });
+  }, body: JSON.stringify(payload) });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || 'Monzo request failed.');
   return data;
@@ -201,8 +236,39 @@ document.getElementById('monzo-connect').addEventListener('click', async () => {
     button.removeAttribute('aria-busy');
   }
 });
+document.getElementById('monzo-playground').addEventListener('click', async () => {
+  const token = form.elements.monzo_playground_token.value.trim();
+  const temporaryStatus = document.getElementById('monzo-temporary-status');
+  if (!token) {
+    temporaryStatus.textContent = 'Paste the access token from the Monzo API Playground first.';
+    form.elements.monzo_playground_token.focus();
+    return;
+  }
+  if (!form.elements.monzo_enabled.checked) {
+    temporaryStatus.textContent = 'Enable the Monzo module above first.';
+    return;
+  }
+  const button = document.getElementById('monzo-playground');
+  button.setAttribute('aria-busy', 'true');
+  try {
+    await saveSettings();
+    button.disabled = true;
+    const result = await monzoAction('monzo-playground', {access_token: token});
+    form.elements.monzo_playground_token.value = '';
+    temporaryStatus.textContent = 'Temporary token saved. ' + (result.message || 'Import queued.');
+    render(await request());
+    followMonzoStatus();
+  } catch (error) {
+    temporaryStatus.textContent = error.message;
+    form.elements.monzo_playground_token.value = token;
+  } finally { button.disabled = false; button.removeAttribute('aria-busy'); }
+});
+document.getElementById('monzo-playground-forget').addEventListener('click', async () => {
+  try { render(await monzoAction('monzo-playground-forget')); }
+  catch (error) { document.getElementById('monzo-temporary-status').textContent = error.message; }
+});
 document.getElementById('monzo-sync').addEventListener('click', async () => {
-  try { const data = await monzoAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }
+  try { await saveSettings(); const data = await monzoAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }
   catch (error) { monzoStatus.textContent = error.message; }
 });
 document.getElementById('monzo-disconnect').addEventListener('click', async () => {
@@ -225,13 +291,19 @@ function followMonzoStatus() {
       const data = await request();
       const monzo = data.monzo;
       monzoStatus.textContent = monzo.status || '';
+      document.getElementById('monzo-sync').disabled = !(monzo.connected || monzo.temporary_ready);
+      document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;
+      document.getElementById('monzo-temporary-status').textContent = monzo.temporary_ready ? 'Temporary access token saved.' : 'Paste a freshly approved token to start an import.';
       if (!accountSelectionDirty) {
         const select = form.elements.monzo_account_ids;
         const known = new Set([...select.options].map(option => option.value));
         for (const account of monzo.accounts || []) {
-          if (!known.has(account.id)) select.add(new Option(account.name, account.id, false, (monzo.account_ids || []).includes(account.id)));
-          else [...select.options].find(option => option.value === account.id).text = account.name;
+          let option = [...select.options].find(option => option.value === account.id);
+          if (!known.has(account.id)) { option = new Option(account.name, account.id, false, (monzo.account_ids || []).includes(account.id)); select.add(option); }
+          else option.text = account.name;
+          option.dataset.coverage = accountCoverage(account);
         }
+        renderMonzoAccountOptions();
         renderMonzoPrimary(form.elements.monzo_primary_bank_id.value);
       }
       if (['queued', 'running', 'paused'].includes(monzo.job)) followMonzoStatus();

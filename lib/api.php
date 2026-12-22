@@ -11,6 +11,8 @@ function cf_dispatch_api($csrf): void
         'modules',
         'monzo-connect',
         'monzo-disconnect',
+        'monzo-playground',
+        'monzo-playground-forget',
         'valuation',
         'strategy',
         'actuals',
@@ -73,6 +75,7 @@ function cf_api_get(string $api): void
         case 'modules':
             $modules = cf_modules();
             $modules['monzo']['connected'] = cf_monzo_connected(cf_runtime_config());
+            $modules['monzo']['temporary_ready'] = cf_monzo_temporary_ready();
             cf_json($modules);
             break;
         case 'settings':
@@ -165,6 +168,12 @@ function cf_api_post(string $api): void
             break;
         case 'monzo-connect':
             cf_monzo_start();
+            break;
+        case 'monzo-playground':
+            cf_monzo_playground_import();
+            break;
+        case 'monzo-playground-forget':
+            cf_monzo_playground_forget();
             break;
         case 'monzo-disconnect':
             cf_monzo_disconnect();

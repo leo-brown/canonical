@@ -4,7 +4,7 @@ import datetime as dt, fcntl, json, os, sqlite3, subprocess, sys, time
 from pathlib import Path
 from contextlib import closing
 from zoneinfo import ZoneInfo
-from runtime import STATE, XERO, ENGINE as ENGINE_CODE
+from runtime import STATE, XERO, ENGINE as ENGINE_CODE, config
 from actuals import build, atomic_json
 from modules import active
 from ledger import build_ledger
@@ -69,7 +69,7 @@ def queue_scheduled_refresh():
 
 
 def main():
-    if active('monzo'):
+    if config().get('modules', {}).get('monzo', {}).get('enabled') is True:
         from monzo_refresh import run
         return run()
     if not active("xero"):

@@ -98,7 +98,7 @@ class MonzoActuals(unittest.TestCase):
             new_tokens = {**tokens, 'access_token':'new-token', 'refresh_token':'new-refresh', 'expires_at':int(time.time())+3600}
             (state/'monzo-tokens.json').write_text(json.dumps(tokens))
             transaction = {**tx('a',-2000,'groceries'), 'created':api.utc_string(today-dt.timedelta(hours=1))}
-            def windows(token, account_id, start, end, progress):
+            def windows(token, account_id, start, end, progress=None):
                 self.assertEqual(account_id,'acc_joint')
                 self.assertEqual(token,'new-token')
                 records = {'a':transaction} if start <= api.timestamp(transaction['created']) <= end else {}
@@ -134,3 +134,29 @@ class MonzoActuals(unittest.TestCase):
             before=(state/'actuals.json').read_bytes()
             self.assertIn('already current',migrate.backfill(state))
             self.assertEqual(before,(state/'actuals.json').read_bytes())
+
+
+    def test_temporary_worker_uses_token_without_refresh_and_forgets_expired_access(self):
+        import time
+        import monzo_refresh as worker
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp); today=worker.now(); stamp=api.utc_string(today)
+            settings={'client_id':'','client_secret':'','redirect_uri':'','report_start':(today.date()-dt.timedelta(days=2)).isoformat(),'account_ids':['acc_joint']}
+            temporary={'access_token':'synthetic-temporary','received_at':int(time.time())}
+            account={'id':'acc_joint','name':'Joint','type':'uk_retail_joint'}
+            transaction={**tx('a',-300,'groceries'),'created':api.utc_string(today-dt.timedelta(hours=1))}
+            def windows(token,account_id,start,end,progress=None):
+                self.assertEqual(token,'synthetic-temporary')
+                yield start,end,{'a':transaction}
+            (state/'monzo-playground.json').write_text(json.dumps(temporary))
+            def queue():
+                (state/'refresh-request.json').write_text(json.dumps({'requested_at':stamp,'not_before':0,'auth_mode':'temporary'}))
+            with patch.object(worker,'STATE',state),patch.object(worker,'config',return_value={'monzo':settings}),patch.object(api,'accounts',return_value=[account]) as list_accounts,patch.object(api,'request',return_value={'balance':1000,'currency':'GBP'}),patch.object(api,'transactions',side_effect=windows),patch.object(api,'refresh') as refresh:
+                queue(); self.assertEqual(worker.run(),0)
+                self.assertEqual(json.loads((state/'actuals.json').read_text())['cash'],10)
+                refresh.assert_not_called()
+                before=(state/'actuals.json').read_bytes()
+                list_accounts.side_effect=api.MonzoError(401)
+                queue(); self.assertEqual(worker.run(),0)
+                self.assertFalse((state/'monzo-playground.json').exists())
+                self.assertEqual((state/'actuals.json').read_bytes(),before)

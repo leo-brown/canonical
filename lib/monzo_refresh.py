@@ -6,7 +6,9 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
+from bisect import bisect_left, bisect_right
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from zoneinfo import ZoneInfo
 
 from actuals import atomic_json
@@ -58,7 +60,7 @@ def account_cache_path(account_id):
     return 'monzo-account-' + hashlib.sha256(account_id.encode()).hexdigest()[:24] + '.json'
 
 
-def sync_account(account, settings, token, authorised_at, status):
+def sync_account(account, settings, token, authorised_at, status, progress_lock=None):
     path = account_cache_path(account['id'])
     cache = read(path, {'transactions': {}, 'ranges': []})
     end = now()
@@ -83,23 +85,26 @@ def sync_account(account, settings, token, authorised_at, status):
     if fresh and last_range and api.timestamp(last_range[0]) > requested:
         # Completed old intervals are durable checkpoints across rate-limit retries.
         windows.append((requested, api.timestamp(last_range[0]) + dt.timedelta(milliseconds=1)))
-    def progress(count):
-        status.update(message=f'Importing {account["name"]} · {count:,} transactions fetched', updated_at=api.utc_string(now()))
-        atomic_json(STATE / 'sync-status.json', status)
+    progress_lock = progress_lock or Lock()
+    old_index = sorted((api.timestamp(row['created']), entry_id) for entry_id, row in cache['transactions'].items())
+    old_dates = [when for when, entry_id in old_index]
     try:
         for lower_bound, upper_bound in windows:
-            for lower, upper, records in api.transactions(token, account['id'], lower_bound, upper_bound, progress):
-                # Replace the interior of completed time windows so disappeared/reversed pending entries do not persist.
+            for lower, upper, records in api.transactions(token, account['id'], lower_bound, upper_bound):
+                # Only old rows in this fully covered interval can disappear or reverse.
                 existing = cache['transactions']
-                for entry_id, entry in list(existing.items()):
-                    if lower < api.timestamp(entry['created']) < upper and entry_id not in records:
-                        del existing[entry_id]
+                for _, entry_id in old_index[bisect_right(old_dates, lower):bisect_left(old_dates, upper)]:
+                    if entry_id not in records:
+                        existing.pop(entry_id, None)
                 existing.update(records)
                 cache['ranges'] = merge_ranges(cache['ranges'], lower, upper)
                 atomic_json(STATE / path, cache)
+                with progress_lock:
+                    status.update(message=f'{account["name"]} · {len(existing):,} transactions cached, scanned through {lower.date()}', updated_at=api.utc_string(now()))
+                    atomic_json(STATE / 'sync-status.json', status)
     except api.MonzoError as error:
-        # Monzo restricts older ranges after the short authentication window. Preserve complete recent pages.
-        if error.status != 403 or time.time() - authorised_at < 300 or not cache['ranges']:
+        # If the recent interval is complete, the older-history authorisation boundary is safe to publish.
+        if error.status != 403 or not cache['ranges'] or api.timestamp(cache['ranges'][-1][1]) < end - dt.timedelta(seconds=1):
             raise
     if not cache['ranges'] or api.timestamp(cache['ranges'][-1][1]) < end - dt.timedelta(seconds=1):
         raise api.MonzoError(403)
@@ -126,7 +131,7 @@ def queue_scheduled(tokens, settings):
         return
     if read('monzo-scheduled.json', {}).get('slot') == slot.isoformat():
         return
-    request = {'requested_at': api.utc_string(now()), 'not_before': int(time.time()), 'provider': 'monzo'}
+    request = {'requested_at': api.utc_string(now()), 'not_before': int(time.time()), 'provider': 'monzo', 'auth_mode': 'oauth'}
     with (STATE / 'request.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if read('refresh-request.json'):
@@ -136,28 +141,42 @@ def queue_scheduled(tokens, settings):
         atomic_json(STATE / 'sync-status.json', {'status': 'queued', 'message': 'Scheduled Monzo update queued.', 'requested_at': request['requested_at']})
 
 
+def choose_auth(settings, request=None):
+    oauth = read('monzo-tokens.json', {})
+    temporary = read('monzo-playground.json', {})
+    mode = (request or {}).get('auth_mode')
+    if mode != 'temporary' and connected(oauth, settings):
+        return 'oauth', oauth
+    if mode != 'oauth' and temporary.get('access_token'):
+        return 'temporary', temporary
+    return None, {}
+
+
 def run():
     os.umask(0o007)
     settings = config().get('monzo', {})
     tokens = read('monzo-tokens.json', {})
-    if not connected(tokens, settings):
-        return 0
-    queue_scheduled(tokens, settings)
     request = read('refresh-request.json')
+    mode, _ = choose_auth(settings, request)
+    if not mode:
+        return 0
+    if connected(tokens, settings):
+        queue_scheduled(tokens, settings)
+        request = read('refresh-request.json')
     if not request:
         old = read('sync-status.json', {})
-        if old.get('status') == 'running':
-            try:
-                pid = int(old.get('pid', 0))
-                if pid <= 0:
-                    raise ProcessLookupError()
-                os.kill(pid, 0)
-                return 0
-            except (ProcessLookupError, ValueError):
-                request = {'requested_at': old.get('requested_at', api.utc_string(now())), 'not_before': int(time.time()), 'provider': 'monzo'}
-                atomic_json(STATE / 'refresh-request.json', request)
-        else:
+        if old.get('status') != 'running':
             return 0
+        try:
+            pid = int(old.get('pid', 0))
+            if pid <= 0:
+                raise ProcessLookupError()
+            os.kill(pid, 0)
+            return 0
+        except (ProcessLookupError, ValueError):
+            request = {'requested_at': old.get('requested_at', api.utc_string(now())), 'not_before': int(time.time()),
+                       'provider': 'monzo', 'auth_mode': old.get('auth_mode', mode)}
+            atomic_json(STATE / 'refresh-request.json', request)
     if request.get('not_before', 0) > time.time():
         return 0
     with (STATE / 'worker.lock').open('a') as lock:
@@ -165,24 +184,26 @@ def run():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
-        # Re-read sensitive, one-use refresh tokens only once the shared worker lock is held.
+        # Read credentials once the shared lock is held, including one-use OAuth refresh tokens.
         settings = config().get('monzo', {})
-        tokens = read('monzo-tokens.json', {})
         request = read('refresh-request.json')
-        if not connected(tokens, settings) or not request or request.get('not_before', 0) > time.time():
+        mode, tokens = choose_auth(settings, request)
+        if not mode or not request or request.get('not_before', 0) > time.time():
             return 0
         (STATE / 'refresh-request.json').unlink()
-        status = {'status': 'running', 'message': 'Connecting to Monzo…', 'requested_at': request['requested_at'], 'started_at': api.utc_string(now()), 'pid': os.getpid()}
+        authorised_at = tokens.get('authorised_at' if mode == 'oauth' else 'received_at', 0)
+        status = {'status': 'running', 'message': 'Connecting to Monzo…', 'requested_at': request['requested_at'],
+                  'started_at': api.utc_string(now()), 'pid': os.getpid(), 'auth_mode': mode}
         atomic_json(STATE / 'sync-status.json', status)
         try:
-            if tokens.get('expires_at', 0) < time.time() + 60:
+            if mode == 'oauth' and tokens.get('expires_at', 0) < time.time() + 60:
                 tokens = api.refresh(settings, tokens)
                 atomic_json(STATE / 'monzo-tokens.json', tokens)
             token = tokens['access_token']
             try:
                 available = api.accounts(token)
             except api.MonzoError as error:
-                if error.status != 401:
+                if mode != 'oauth' or error.status != 401:
                     raise
                 tokens = api.refresh(settings, tokens)
                 atomic_json(STATE / 'monzo-tokens.json', tokens)
@@ -194,10 +215,15 @@ def run():
                 raise ValueError('Monzo accounts are available. Choose the accounts to import in Settings and sync again.')
             accounts = []
             warnings = []
-            for account in selected:
-                result, messages = sync_account(account, settings, token, tokens['authorised_at'], status)
-                accounts.append(result)
-                warnings.extend(messages)
+            # Two concurrent account imports use the short Monzo history-access window efficiently.
+            # Their private caches are independent; serialize shared progress publications.
+            progress_lock = Lock()
+            with ThreadPoolExecutor(max_workers=min(2, len(selected))) as pool:
+                futures = [pool.submit(sync_account, account, settings, token, authorised_at, status, progress_lock) for account in selected]
+                for future in futures:
+                    result, messages = future.result()
+                    accounts.append(result)
+                    warnings.extend(messages)
             stamp = api.utc_string(now())
             as_of = now().astimezone(ZoneInfo('Europe/London')).date().isoformat()
             snapshot, statement = actuals.build(accounts, as_of, stamp, settings.get('category_overrides'), warnings)
@@ -205,11 +231,14 @@ def run():
             atomic_json(STATE / 'actuals.json', snapshot)
             status.update(status='complete', message='Monzo data updated.' + (' ' + ' '.join(warnings) if warnings else ''), completed_at=stamp, as_of=as_of, next_allowed=0)
         except api.MonzoError as error:
-            if error.status == 429 or (error.status == 403 and time.time() - tokens.get('authorised_at', 0) < 300):
+            if mode == 'temporary' and error.status == 401:
+                (STATE / 'monzo-playground.json').unlink(missing_ok=True)
+                status.update(status='error', message='The temporary Monzo access token has expired. Enter a fresh token in Settings or connect OAuth.', next_allowed=0)
+            elif error.status == 429 or (error.status == 403 and time.time() - authorised_at < 300):
                 delay = max(30, error.retry_after) if error.status == 429 else 30
                 retry_at = int(time.time()) + delay
                 status.update(status='paused', message=str(error), retry_after=retry_at, next_allowed=retry_at)
-                atomic_json(STATE / 'refresh-request.json', {**request, 'not_before': retry_at})
+                atomic_json(STATE / 'refresh-request.json', {**request, 'auth_mode': mode, 'not_before': retry_at})
             else:
                 status.update(status='error', message=str(error), next_allowed=0)
         except ValueError as error:

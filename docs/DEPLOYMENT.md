@@ -18,7 +18,7 @@ The included `.htaccess` prevents direct downloads of helper source, private fil
 
 ## Modules and workers
 
-Enable and configure optional providers in Settings. For Monzo, create a confidential client in [Monzo Developer Tools](https://developers.monzo.com/) and register the exact HTTPS callback URL displayed in Settings (`/oauth/monzo_callback.php` under the configured base path). Save credentials, click Connect Monzo, and approve the access request inside the Monzo app. Select the accounts to import and the main forecast account. Monzo requires PHP cURL. The server stores refresh tokens and transaction caches in private data storage. Xero requires a Custom Connection client ID and secret. Plexus requires an HTTPS base URL, key and account scope. No provider settings are included in a new installation.
+Enable and configure optional providers in Settings. For Monzo, create a confidential client in [Monzo Developer Tools](https://developers.monzo.com/) and register the exact HTTPS callback URL displayed in Settings (`/oauth/monzo_callback.php` under the configured base path). Save credentials, click Connect Monzo, and approve the access request inside the Monzo app. Select the accounts to import and the main forecast account. For a manual import, Settings also accepts an approved API Playground access token; it has its own private state and does not enable scheduled refreshes. Monzo requires PHP cURL. The server stores refresh tokens and transaction caches in private data storage. Xero requires a Custom Connection client ID and secret. Plexus requires an HTTPS base URL, key and account scope. No provider settings are included in a new installation.
 
 Run the dispatcher once per minute with the same private configuration:
 

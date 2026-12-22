@@ -39,3 +39,4 @@ coverage/
 **/monzo-tokens.json
 **/monzo-accounts.json
 **/monzo-account-*.json
+**/monzo-playground.json

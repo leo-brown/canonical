@@ -111,6 +111,31 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(savings['transactions'][0]['amount'],50)
         self.assertEqual(checking['transactions'][0]['source_id'],savings['transactions'][0]['source_id'])
 
+    def test_temporary_monzo_token_is_write_only_and_queues_import(self):
+        _, public = self.request('settings')
+        payload={'revision':public['revision'],'company_name':'Example workspace', 'modules':{'monzo':{'enabled':True}},
+                 'xero':{'client_id':'','client_secret':'','report_start':'2025-01-01','pause_seconds':2.5,'max_calls':150,'primary_bank_id':''},
+                 'plexus':{'base_url':'','api_key':'','account_id':''},
+                 'monzo':{'client_id':'','client_secret':'','redirect_uri':'https://example.invalid/oauth/monzo_callback.php','report_start':'2017-01-01','account_ids':['acc_joint','acc_personal'],'primary_bank_id':'acc_joint','category_overrides':{}}}
+        status,result=self.request('settings',payload)
+        self.assertEqual(status,200,result)
+        token='eyJsynthetic.test.signature'
+        status,job=self.request('monzo-playground',{'access_token':token})
+        self.assertEqual(status,202,job)
+        self.assertEqual(job['status'],'queued')
+        queued=json.loads((self.work/'data/refresh-request.json').read_text())
+        self.assertEqual(queued['auth_mode'],'temporary')
+        self.assertEqual(json.loads((self.work/'data/monzo-playground.json').read_text())['access_token'],token)
+        _,updated=self.request('settings')
+        self.assertTrue(updated['monzo']['temporary_ready'])
+        self.assertNotIn(token,json.dumps(updated))
+        _,modules=self.request('modules')
+        self.assertTrue(modules['monzo']['temporary_ready'])
+        self.assertEqual(self.request('refresh',{})[0],202)
+        self.assertEqual(self.request('monzo-playground-forget',{})[0],200)
+        self.assertFalse((self.work/'data/monzo-playground.json').exists())
+        self.assertFalse((self.work/'data/refresh-request.json').exists())
+
     def test_monzo_settings_and_oauth_start(self):
         payload={'revision':0,'company_name':'Example workspace',
                  'modules':{'monzo':{'enabled':True}},
