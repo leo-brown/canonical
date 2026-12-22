@@ -93,8 +93,11 @@
         if (root.innerWidth <= 700 || root.matchMedia('(pointer: coarse)').matches) $('analysis-lines-done').focus();
         else search.focus();
       });
-      $('analysis-lines-done').addEventListener('click', () => dialog.close());
-      dialog.addEventListener('close', () => $('analysis-lines-open').setAttribute('aria-expanded', 'false'));
+      $('analysis-lines-done').addEventListener('click', () => {
+        dialog.close();
+        $('analysis-lines-open').setAttribute('aria-expanded', 'false');
+      });
+      dialog.addEventListener('close', () => $('analysis-lines-open').setAttribute('aria-expanded', String(dialog.open)));
       search.addEventListener('input', () => { options.scrollTop = 0; renderOptions(); });
       tabs.addEventListener('click', event => {
         const button = event.target.closest('[data-picker-tab]');
