@@ -21,6 +21,13 @@ assert.deepEqual(rows[0].values,[100,125,200,350]);
 assert.deepEqual(rows[1].values,[null,225,250,250]);
 assert.deepEqual(rows[2].values,[null,350,450,600]);
 for(let i=1;i<model.months.length;i++) assert.equal(rows[0].values[i]+rows[1].values[i],rows[2].values[i]);
+const complete={...actuals,monzo_history_from:'2025-01-01',account_cash_history:{
+  ...actuals.account_cash_history,
+  personal:{...actuals.account_cash_history.personal,zero_before_opening:true},
+}};
+const completeRows=balances.closingRows(complete,{...model,closing:[100,350,450,600]});
+assert.deepEqual(completeRows[1].values,[0,225,250,250]);
+for(let i=0;i<model.months.length;i++) assert.equal(completeRows[0].values[i]+completeRows[1].values[i],completeRows[2].values[i]);
 const work={...actuals,workspace_preset:'work'};
 assert.deepEqual(balances.closingRows(work,model),[{id:'total',name:'Closing cash',values:model.closing}]);
 const single={...actuals,cash_accounts:[actuals.cash_accounts[0]],cash:150};

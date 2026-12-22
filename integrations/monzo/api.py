@@ -5,10 +5,18 @@ import json
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 API = 'https://api.monzo.com'
 UTC = dt.timezone.utc
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = build_opener(NoRedirect())
 
 
 class MonzoError(RuntimeError):
@@ -41,7 +49,7 @@ def request(path, token=None, query=None, form=None):
         body = urlencode(form).encode('ascii')
         headers['Content-Type'] = 'application/x-www-form-urlencoded'
     try:
-        with urlopen(Request(url, data=body, headers=headers), timeout=30) as response:
+        with OPENER.open(Request(url, data=body, headers=headers), timeout=30) as response:
             value = json.load(response)
     except HTTPError as error:
         try:

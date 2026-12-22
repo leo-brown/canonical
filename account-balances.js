@@ -31,8 +31,11 @@
       name: account.name,
       values: model.months.map((month, index) => {
         if (month < currentMonth) {
-          const balance = actuals.account_cash_history[account.id]?.months?.[month]?.closing;
-          return Number.isFinite(balance) ? balance : null;
+          const history = actuals.account_cash_history[account.id];
+          const balance = history?.months?.[month]?.closing;
+          if (Number.isFinite(balance)) return balance;
+          if (history?.zero_before_opening && month < history.from.slice(0, 7)) return 0;
+          return null;
         }
         // Canonical's personal forecast directs projected cash to the main account.
         // Other bank balances remain at their last recorded positions, matching Ledger.

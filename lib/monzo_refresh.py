@@ -100,7 +100,10 @@ def sync_account(account, settings, token, authorised_at, status, progress_lock=
                 cache['ranges'] = merge_ranges(cache['ranges'], lower, upper)
                 atomic_json(STATE / path, cache)
                 with progress_lock:
-                    status.update(message=f'{account["name"]} · {len(existing):,} transactions cached, scanned through {lower.date()}', updated_at=api.utc_string(now()))
+                    progress = status.setdefault('account_progress', {})
+                    progress[account['id']] = {'name': account['name'], 'records': len(existing), 'scanned_through': lower.date().isoformat()}
+                    message = ' · '.join(f'{item["name"]}: {item["records"]:,} cached, reached {item["scanned_through"]}' for item in progress.values())
+                    status.update(message=message, updated_at=api.utc_string(now()))
                     atomic_json(STATE / 'sync-status.json', status)
     except api.MonzoError as error:
         # If the recent interval is complete, the older-history authorisation boundary is safe to publish.

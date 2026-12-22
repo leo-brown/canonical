@@ -95,16 +95,37 @@ def identify_transfers(rows):
         if len(pair) == 2 and pair[0]['bank_id'] != pair[1]['bank_id'] and pair[0]['date'] == pair[1]['date'] and sum(row['_cents'] for row in pair) == 0:
             for row in pair:
                 row.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
+    reciprocal = defaultdict(list)
     for row in rows:
-        if row['internal_transfer'] or not row['_counterparty_id']:
+        if not row['internal_transfer'] and row['_counterparty_id']:
+            key = (row['bank_id'], row['_counterparty_id'], row['date'], row['_cents'])
+            reciprocal[key].append(row)
+    for key, matches in reciprocal.items():
+        if len(matches) != 1 or matches[0]['internal_transfer']:
             continue
-        matches = [other for other in rows if not other['internal_transfer'] and other['bank_id'] == row['_counterparty_id'] and other['_counterparty_id'] == row['bank_id'] and other['date'] == row['date'] and other['_cents'] == -row['_cents']]
-        if len(matches) == 1:
-            other = matches[0]
-            reverse = [candidate for candidate in rows if not candidate['internal_transfer'] and candidate['bank_id'] == row['bank_id'] and candidate['_counterparty_id'] == other['bank_id'] and candidate['date'] == other['date'] and candidate['_cents'] == -other['_cents']]
-            if len(reverse) == 1:
-                for leg in (row, other):
-                    leg.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
+        bank, other, date, amount = key
+        opposite = reciprocal.get((other, bank, date, -amount), [])
+        if bank != other and len(opposite) == 1 and not opposite[0]['internal_transfer']:
+            for leg in (matches[0], opposite[0]):
+                leg.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
+
+
+def coverage_time(account):
+    cache = account['cache']
+    if cache.get('coverage_since'):
+        return timestamp(cache['coverage_since'])
+    return dt.datetime.combine(dt.date.fromisoformat(cache['coverage_start']), dt.time(), tzinfo=LONDON)
+
+
+def zero_before_opening(account, rows):
+    # A fully covered account that reconstructs to zero did not exist before its opening date.
+    if not account.get('created'):
+        return False
+    opened = timestamp(account['created']).astimezone(LONDON).date()
+    opening_day = dt.datetime.combine(opened, dt.time(), tzinfo=LONDON)
+    if coverage_time(account) > opening_day + dt.timedelta(seconds=1):
+        return False
+    return account['balance']['balance'] - sum(row['_cents'] for row in rows) == 0
 
 
 def build(accounts, as_of, imported_at, overrides=None, warnings=None):
@@ -113,13 +134,7 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         raise ValueError('Choose at least one Monzo account.')
     overrides = overrides or {}
     as_of = str(as_of)
-    common_start = max(account['cache']['coverage_start'] for account in accounts)
-    starts = [timestamp(account['cache']['coverage_since']) for account in accounts if account['cache'].get('coverage_since')]
-    common_since = max(starts) if starts else None
     warnings = list(warnings or [])
-    if any(account['cache']['coverage_start'] != common_start for account in accounts):
-        warnings.append('Combined history starts when all selected accounts have imported coverage; individual statements retain their earlier history.')
-    all_months = list(months_between(common_start, as_of))
     nodes = {key: {'id': key, 'parent': None, 'label': label, 'kind': 'group'} for key, label in ROOTS}
     lines = {}
     histories = defaultdict(lambda: defaultdict(int))
@@ -130,12 +145,23 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
     all_rows = []
     bank_accounts = []
     ledger_accounts = []
+    effective_starts = []
+    zero_before = {}
+    earliest = min(coverage_time(account) for account in accounts)
     for account in accounts:
         balance = account['balance']
         if balance.get('currency', 'GBP') != 'GBP' or type(balance.get('balance')) is not int:
             raise ValueError('Monzo did not return a GBP account balance.')
         bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True})
-        all_rows.extend(normalise_entries(account, account['cache'], overrides, as_of))
+        rows = normalise_entries(account, account['cache'], overrides, as_of)
+        zero_before[account['id']] = zero_before_opening(account, rows)
+        effective_starts.append(earliest if zero_before[account['id']] else coverage_time(account))
+        all_rows.extend(rows)
+    common_since = max(effective_starts)
+    common_start = common_since.astimezone(LONDON).date().isoformat()
+    if common_since > earliest:
+        warnings.append('Combined history starts when all selected accounts have imported coverage; individual statements retain their earlier history.')
+    all_months = list(months_between(common_start, as_of))
     identify_transfers(all_rows)
     per_bank = defaultdict(list)
     for row in all_rows:
@@ -188,7 +214,8 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
             entries[month].sort(key=lambda row: (row['created'], row['id']))
         ledger_accounts.append({**bank, 'key': hashlib.sha256(account['id'].encode()).hexdigest()[:24],
                                 'opening': position / 100, 'months': bank_months, 'rows': dict(entries),
-                                'coverage_start': account['cache']['coverage_start']})
+                                'coverage_start': account['cache']['coverage_start'],
+                                'zero_before_opening': zero_before[account['id']]})
     closing_cash = sum(account['balance']['balance'] for account in accounts)
     cash_history = {}
     position = closing_cash

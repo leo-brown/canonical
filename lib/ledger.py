@@ -256,6 +256,7 @@ def account_cash_history(data, common_start=None):
         start = account.get('coverage_start') or (common_start if common_start and common_start[:7] == first else first + '-01')
         history[account['id']] = {
             'from': start,
+            **({'zero_before_opening': True} if account.get('zero_before_opening') else {}),
             'months': {month: {'opening': row['opening'], 'closing': row['closing']} for month, row in months.items()},
         }
     return history

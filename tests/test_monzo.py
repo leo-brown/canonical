@@ -160,3 +160,27 @@ class MonzoActuals(unittest.TestCase):
                 queue(); self.assertEqual(worker.run(),0)
                 self.assertFalse((state/'monzo-playground.json').exists())
                 self.assertEqual((state/'actuals.json').read_bytes(),before)
+
+    def test_complete_later_account_is_zero_before_it_opened(self):
+        first = account('acc_personal','Personal',10000,{**tx('a',10000,'income','Salary'),'created':'2018-05-06T11:00:00Z'})
+        other = account('acc_joint','Joint',20000,{**tx('b',20000,'income','Salary'),'created':'2018-10-16T11:00:00Z'})
+        first['created']='2018-05-06T08:00:00Z'; first['cache'].update(coverage_start='2018-05-06',coverage_since='2018-05-05T23:00:00Z')
+        other['created']='2018-10-16T08:00:00Z'; other['cache'].update(coverage_start='2018-10-16',coverage_since='2018-10-15T23:00:00Z')
+        snapshot,ledger=actuals.build([first,other],'2018-11-01','2018-11-01T12:00:00Z')
+        self.assertEqual(snapshot['monzo_history_from'],'2018-05-06')
+        self.assertEqual(snapshot['cash_history']['2018-05']['closing'],100)
+        self.assertEqual(snapshot['cash_history']['2018-10']['closing'],300)
+        self.assertTrue(ledger['accounts'][1]['zero_before_opening'])
+        self.assertTrue(snapshot['account_cash_history']['acc_joint']['zero_before_opening'])
+
+    def test_reciprocal_transfers_must_be_unique_and_same_day(self):
+        a={**tx('a',-5000,'transfers'), 'counterparty':{'account_id':'acc_b'}}
+        b={**tx('b',5000,'transfers'), 'counterparty':{'account_id':'acc_a'}}
+        first=account('acc_a','Joint',10000,a)
+        other=account('acc_b','Personal',5000,b)
+        _,ledger=actuals.build([first,other],'2025-01-20','2025-01-20T12:00:00Z')
+        self.assertTrue(all(row['internal_transfer'] for acct in ledger['accounts'] for row in acct['rows']['2025-01']))
+        # Two indistinguishable opposing legs are deliberately not guessed.
+        other=account('acc_b','Personal',10000,b,{**b,'id':'b2'})
+        _,ledger=actuals.build([first,other],'2025-01-20','2025-01-20T12:00:00Z')
+        self.assertFalse(any(row['internal_transfer'] for acct in ledger['accounts'] for row in acct['rows']['2025-01']))

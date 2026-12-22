@@ -71,7 +71,7 @@ function render(data) {
   const connection = document.getElementById('monzo-connection');
   connection.textContent = monzo.credential_problem || (monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'OAuth credentials saved. Connect Monzo to authorise access.' : 'Enter the client ID and client secret from Monzo Developer Tools, then click Connect Monzo.');
   connection.classList.toggle('monzo-credential-warning', !!monzo.credential_problem);
-  document.getElementById('monzo-temporary-status').textContent = monzo.temporary_ready ? 'Temporary access token saved. Sync now can use it while it remains valid.' : 'Paste a freshly approved token to start an import.';
+  document.getElementById('monzo-temporary-status').textContent = temporaryTokenStatus(monzo);
   document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;
   document.getElementById('monzo-playground').disabled = false;
   document.getElementById('monzo-connect').disabled = false;
@@ -155,8 +155,17 @@ form.elements.workspace_preset.addEventListener('change', () => {
   for (const name of Object.keys(featureLabels)) form.elements[name + '_enabled'].checked = (name === 'household') === (form.elements.workspace_preset.value === 'personal');
 });
 
+function temporaryTokenStatus(monzo) {
+  if (!monzo.temporary_ready) return 'Paste a freshly approved token to start an import.';
+  const received = Number(monzo.temporary_received_at || 0);
+  const time = received ? new Date(received * 1000).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  return 'Temporary access token saved' + (time ? ' at ' + time : '') + '. Fetch latest while it remains valid; use a fresh approved token for older history.';
+}
 function accountCoverage(account) {
-  return account.history_from ? `${Number(account.transactions || 0).toLocaleString('en-GB')} transactions • history from ${account.history_from}` : 'Waiting for the first import';
+  if (!account.history_from) return 'Waiting for the first import';
+  const opened = account.created?.slice(0, 10);
+  const complete = opened && account.history_from <= opened;
+  return `${Number(account.transactions || 0).toLocaleString('en-GB')} transactions • ${complete ? 'complete to account opening' : 'history from ' + account.history_from}${opened && !complete ? ' • opened ' + opened : ''}`;
 }
 function renderMonzoAccountOptions() {
   const container = document.getElementById('monzo-account-options');
@@ -293,7 +302,7 @@ function followMonzoStatus() {
       monzoStatus.textContent = monzo.status || '';
       document.getElementById('monzo-sync').disabled = !(monzo.connected || monzo.temporary_ready);
       document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;
-      document.getElementById('monzo-temporary-status').textContent = monzo.temporary_ready ? 'Temporary access token saved.' : 'Paste a freshly approved token to start an import.';
+      document.getElementById('monzo-temporary-status').textContent = temporaryTokenStatus(monzo);
       if (!accountSelectionDirty) {
         const select = form.elements.monzo_account_ids;
         const known = new Set([...select.options].map(option => option.value));
