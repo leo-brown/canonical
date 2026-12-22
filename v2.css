@@ -2756,6 +2756,19 @@ main {
   font-size: 13px;
   margin-bottom: 12px;
 }
+.analysis-legend-groups { flex:1 1 600px; min-width:0; display:grid; gap:8px; }
+.analysis-legend-group { display:flex; align-items:baseline; gap:10px; }
+.analysis-legend-group > strong { flex:0 0 102px; font-size:12px; color:var(--muted); }
+.analysis-legend-group .analysis-legend { min-width:0; gap:6px 14px; }
+.analysis-account-details { margin-left:112px; font-size:12px; }
+.analysis-account-details summary { cursor:pointer; color:var(--muted); }
+.analysis-account-details .analysis-legend { margin-top:5px; gap:6px 12px; }
+@media(max-width:700px) {
+  .analysis-legend-groups { flex-basis:100%; }
+  .analysis-legend-group { flex-direction:column; gap:2px; }
+  .analysis-legend-group > strong { flex:initial; }
+  .analysis-account-details { margin-left:0; }
+}
 .analysis-legend {
   display: flex;
   gap: 20px;
@@ -2774,8 +2787,9 @@ main {
   cursor: pointer;
 }
 .analysis-legend button.is-muted {
-  opacity: 0.35;
+  opacity: 0.62;
 }
+.analysis-legend button.analysis-key[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: currentColor; }
 .analysis-legend button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 4px;

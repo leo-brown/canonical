@@ -1,0 +1,60 @@
+'use strict';
+const assert = require('node:assert/strict');
+const Series = require('../analysis-series.js');
+const actuals = {
+  provider:'monzo', workspace_preset:'personal', as_of:'2025-03-20',
+  months:['2025-02','2025-03'], monzo_history_from:'2025-02-01', cash:400, primary_bank_id:'joint',
+  cash_accounts:[{id:'joint',name:'Joint',balance:150,current:true},{id:'personal',name:'Personal',balance:250,current:true}],
+  account_cash_history:{joint:{from:'2025-02-01',months:{'2025-02':{closing:125}}},personal:{from:'2025-02-01',months:{'2025-02':{closing:225}}}},
+  reserved_cash:[{id:'reserve',label:'Example reserve',balance:100,since:'2025-02-01',history:{'2025-02':80}}],
+};
+const map = new Map([
+  ['sales',{id:'sales',kind:'group',parent:null,label:'Income'}],
+  ['cogs',{id:'cogs',kind:'group',parent:null,label:'Everyday'}],
+  ['monzo:category:eating_out',{id:'monzo:category:eating_out',kind:'group',parent:'cogs',label:'Eating out'}],
+  ['restaurant',{id:'restaurant',kind:'line',parent:'monzo:category:eating_out',label:'Restaurant'}],
+]);
+const model = {months:['2025-02','2025-03','2025-04'],closing:[350,450,550],map,
+  values:new Map([['sales',[800,800,800]],['cogs',[-10,-20,-30]],['restaurant',[-10,-20,-30]]])};
+const debt = {values:[1000,950,900]};
+const chart = Series.build(actuals,model,debt);
+const series = id => chart.all.find(line => line.id === id);
+assert.equal(series('cash').label,'Cash');
+assert.deepEqual(series('cash').values,[270,350,450]);
+assert.equal(series('cash-reserve').label,'Reserves');
+assert.deepEqual(series('cash-reserve').values,[80,100,100]);
+assert.deepEqual(series('cash-total').values,[350,450,550]);
+assert.deepEqual(series('spend-daily').values,[10,20,30]);
+assert.deepEqual(series(Series.categoryId('monzo:category:eating_out')).values,[10,20,30]);
+assert.equal(chart.accountLines.length,2);
+assert.equal(new Set(chart.all.map(line=>line.id)).size,chart.all.length);
+const business=Series.build({...actuals,provider:'xero',workspace_preset:'work',reserved_cash:[]},model,debt);
+assert.equal(business.personal,false);
+assert.equal(business.groups.length,0);
+assert.equal(business.accountLines.length,0);
+assert.equal(business.balances.find(line=>line.id==='cash').label,'Closing cash');
+
+const memory=new Map([['canonical.analysis.hidden-series.v1',JSON.stringify(['cash','financing'])]]);
+const storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
+let visibility=Series.visibility(storage);
+visibility.initialise({personal:true,hasReserves:true});
+assert.ok(visibility.visible('cash'));
+assert.ok(!visibility.visible('cash-total'));
+assert.ok(!visibility.visible('cash-reserve'));
+assert.ok(!visibility.visible('financing'));
+assert.ok(visibility.visible(Series.categoryId('monzo:category:eating_out')));
+visibility.toggle('cash-reserve');
+assert.ok(visibility.visible('cash-reserve'));
+const beforeFocus=chart.balanceLineIds.filter(visibility.visible);
+visibility.toggleFocus(chart.balanceLineIds);
+assert.ok(visibility.focused(chart.balanceLineIds));
+// A page reload retains both the focused view and the prior balance selection.
+visibility=Series.visibility(storage);
+visibility.initialise({personal:true,hasReserves:true});
+assert.ok(visibility.focused(chart.balanceLineIds));
+visibility.toggleFocus(chart.balanceLineIds);
+assert.deepEqual(chart.balanceLineIds.filter(visibility.visible),beforeFocus);
+assert.ok(!visibility.visible('cash-total'));
+assert.ok(visibility.visible('cash-reserve'));
+assert.ok(!visibility.visible('financing'));
+console.log('PASS: analysis series, reserves, existing settings and focus restoration.');

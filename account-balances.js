@@ -57,19 +57,32 @@
       return values.reduce((sum, value) => sum + cents(value), 0) / 100;
     });
   }
+  function cashPosition(actuals, model) {
+    const reserves = actuals.reserved_cash || [];
+    const total = combined(actuals, model);
+    const held = reserved(actuals, model);
+    const heldNow = reserves.reduce((sum, item) => sum + cents(item.balance), 0);
+    return {
+      total, reserved: held, reserves, hasReserves: reserves.length > 0, reservedNow: heldNow / 100,
+      availableNow: (cents(actuals.cash) - heldNow) / 100,
+      available: total.map((value, i) => Number.isFinite(value) && Number.isFinite(held[i])
+        ? (cents(value) - cents(held[i])) / 100 : null),
+    };
+  }
   function available(actuals, model) {
-    const reserves = reserved(actuals, model);
-    return combined(actuals, model).map((value, i) => Number.isFinite(value) && Number.isFinite(reserves[i])
-      ? (cents(value) - cents(reserves[i])) / 100 : null);
+    return cashPosition(actuals, model).available;
   }
   function closingRows(actuals, model) {
     const rows = closing(actuals, model);
     if (rows.length !== 1) rows.push({ id: 'total', name: rows.length ? 'Total closing cash' : 'Closing cash', values: combined(actuals, model) });
-    if (actuals?.reserved_cash?.length) rows.push(
-      { id: 'reserved', name: 'Reserved cash (included in total)', values: reserved(actuals, model) },
-      { id: 'available', name: 'Available household cash', values: available(actuals, model) },
-    );
+    if (actuals?.reserved_cash?.length) {
+      const cash = cashPosition(actuals, model);
+      rows.push(
+        { id: 'reserved', name: 'Reserved cash (included in total)', values: cash.reserved },
+        { id: 'available', name: 'Available household cash', values: cash.available },
+      );
+    }
     return rows;
   }
-  return { accounts, firstMonth, combined, closing, closingRows, reserved, available };
+  return { accounts, firstMonth, combined, closing, closingRows, reserved, available, cashPosition };
 });

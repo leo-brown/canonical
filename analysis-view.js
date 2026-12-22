@@ -5,40 +5,10 @@
     create(deps) {
       const { $, money, monthName, dateName, esc, getState, reviewLoanTerms } = deps;
       const baseBasis = $('analysis-panel').querySelector('.analysis-basis').textContent;
-      const toggleable = new Set(['revenue', 'expenditure', 'cash', 'cash-total', 'cash-reserve', 'payments', 'financing']);
-      const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
-      const canToggle = id => toggleable.has(id) || spendingId(id) || (typeof id === 'string' && id.startsWith('bank-'));
-      const spendingColours = ['#26776a', '#5d8f32', '#be598c', '#535da5', '#00869c', '#6d7872', '#9b6a2d', '#c48720'];
-      const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
-      const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
-      const preferenceKey = 'canonical.analysis.hidden-series.v2';
-      const spendingPreferenceKey = 'canonical.analysis.visible-spending.v2';
-      const eatingOutSeries = 'spend-category-monzo_3a_category_3a_eating_out';
-      let hiddenSeries = new Set(['cash-total', 'cash-reserve']), shownSpending = null;
-      let initialiseVisibility = true;
-      // Visibility belongs to this browser session, never to the saved financial plan.
-      try {
-        const saved = JSON.parse(sessionStorage.getItem(preferenceKey) || 'null');
-        if (Array.isArray(saved)) {
-          hiddenSeries = new Set(saved.filter(id => canToggle(id) && !spendingId(id)));
-          initialiseVisibility = false;
-        } else {
-          const previous = JSON.parse(sessionStorage.getItem('canonical.analysis.hidden-series.v1') || '[]');
-          if (Array.isArray(previous)) for (const id of previous) {
-            if (canToggle(id) && !spendingId(id)) hiddenSeries.add(id);
-          }
-        }
-        const spending = JSON.parse(sessionStorage.getItem(spendingPreferenceKey) || 'null');
-        if (Array.isArray(spending)) shownSpending = new Set(spending.filter(spendingId));
-        else {
-          const previous = JSON.parse(sessionStorage.getItem('canonical.analysis.visible-spending.v1') || 'null');
-          if (Array.isArray(previous)) {
-            shownSpending = new Set([...previous.filter(spendingId), eatingOutSeries]);
-            sessionStorage.setItem(spendingPreferenceKey, JSON.stringify([...shownSpending]));
-          }
-        }
-      } catch {}
-      let balanceLineIds = [];
+      let storage;
+      try { storage = root.sessionStorage; } catch {}
+      const preferences = root.CanonicalAnalysisSeries.visibility(storage);
+      let seriesCache = null;
       let analysisPlot = null,
         analysisHover = 0,
         actuals,
@@ -117,22 +87,11 @@
         };
       }
 
-      function saveSeriesPreferences() {
-        try {
-          sessionStorage.setItem(preferenceKey, JSON.stringify([...hiddenSeries]));
-          if (shownSpending) sessionStorage.setItem(spendingPreferenceKey, JSON.stringify([...shownSpending]));
-        } catch {}
-      }
-
-      function visible(id) {
-        return spendingId(id) ? shownSpending?.has(id) === true : !hiddenSeries.has(id);
-      }
-
       function renderLegend(container, series) {
         container.innerHTML = series.map(s => {
           const classes = `analysis-key analysis-${s.id}${s.account ? ' analysis-account-key' : ''}`;
-          const shown = visible(s.id);
-          if (canToggle(s.id)) return `<button type="button" class="${classes}${shown ? '' : ' is-muted'}" data-analysis-series="${s.id}" aria-pressed="${shown}" title="${shown ? 'Hide' : 'Show'} ${esc(s.label)}">${esc(s.label)}</button>`;
+          const shown = preferences.visible(s.id);
+          if (preferences.canToggle(s.id)) return `<button type="button" class="${classes}${shown ? '' : ' is-muted'}" data-analysis-series="${s.id}" aria-pressed="${shown}" title="${shown ? 'Hide' : 'Show'} ${esc(s.label)}">${esc(s.label)}</button>`;
           return `<span class="${classes}${s.model ? ' analysis-model-key' : ''}"${s.model ? ` title="${esc(s.label)} loan balance"` : ''}>${esc(s.label)}</span>`;
         }).join('');
         series.forEach((s, i) => {
@@ -140,89 +99,55 @@
         });
       }
 
-      function spendingLines(financingPayments) {
-        const controls = $('analysis-spending-controls');
-        const personal = actuals.provider === 'monzo' && actuals.workspace_preset === 'personal';
-        controls.hidden = !personal;
-        if (!personal) return { primary: [], groups: [], components: [] };
-        if (shownSpending === null) {
-          shownSpending = new Set(['spend-without-property', 'spend-daily', 'spend-family', eatingOutSeries]);
-          hiddenSeries.add('expenditure');
-          hiddenSeries.add('financing');
-          saveSeriesPreferences();
-        }
-        const breakdown = CanonicalHouseholdSpending.analysisSeries(model, financingPayments);
-        const makeLine = (id, label, color, values) => ({ id, label, color, values: CanonicalAccountBalances.combined(actuals, model, values) });
-        const safeKey = key => key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
-        const primary = [makeLine('spend-without-property', 'Expenditure excl. property works', '#a24868', breakdown.withoutPropertyWorks)];
-        const groups = [makeLine('spend-combined-household', 'Household (everyday + family)', '#7256a4', breakdown.household)];
-        const components = [];
+      function renderSeriesControls(chart) {
+        renderLegend($('analysis-flow-legend'), chart.flow);
+        renderLegend($('analysis-balance-legend'), [...chart.balances, ...chart.accountLines.filter(s => preferences.visible(s.id))]);
+        const accountDetails = $('analysis-account-details');
+        accountDetails.hidden = !chart.accountLines.length;
+        renderLegend($('analysis-account-legend'), chart.accountLines);
+        const activeAccounts = chart.accountLines.filter(s => preferences.visible(s.id)).length;
+        $('analysis-account-detail-label').textContent = 'Individual accounts' + (activeAccounts ? ` (${activeAccounts} shown)` : '');
+        $('analysis-spending-controls').hidden = !chart.personal;
+        if (!chart.personal) return;
         const detail = $('analysis-spending-breakdown');
         detail.replaceChildren();
-        breakdown.sections.forEach((section, index) => {
-          groups.push(makeLine('spend-' + section.id, section.label, spendingColours[index], section.values));
-          if (!section.components.length) return;
-          const heading = document.createElement('div');
-          heading.className = 'analysis-spending-category-group';
+        for (const section of chart.detail) {
+          const group = document.createElement('div');
+          group.className = 'analysis-spending-category-group';
           const label = document.createElement('strong');
           label.textContent = section.label;
           const legend = document.createElement('div');
           legend.className = 'analysis-legend';
-          const lines = section.components.map((component, i) => makeLine('spend-category-' + safeKey(component.key), component.label,
-            componentColours[(i + index * 3) % componentColours.length], component.values));
-          renderLegend(legend, lines);
-          heading.append(label, legend);
-          detail.append(heading);
-          components.push(...lines);
-        });
-        renderLegend($('analysis-spending-legend'), [...groups, ...components.filter(s => visible(s.id))]);
-        const active = components.filter(s => visible(s.id)).length;
-        $('analysis-spending-detail-label').textContent = 'Individual categories' + (active ? ` (${active} shown)` : '');
-        return { primary, groups, components };
+          renderLegend(legend, section.lines);
+          group.append(label, legend);
+          detail.append(group);
+        }
+        const active = chart.components.filter(s => preferences.visible(s.id));
+        renderLegend($('analysis-spending-legend'), [...chart.groups, ...active]);
+        $('analysis-spending-detail-label').textContent = 'Individual categories' + (active.length ? ` (${active.length} shown)` : '');
+        $('analysis-spending-focus').textContent = preferences.focused(chart.balanceLineIds) ? 'Show balances' : 'Focus on spending';
       }
 
-      function renderAnalysis() {
-        readState();
-        if (!model) return;
-        const width = $('analysis-chart').clientWidth || Math.min(innerWidth - 36, 1300),
-          events = $('analysis-financing-events')?.checked === true;
-        if (
-          lastDraw?.model === model &&
-          lastDraw.width === width &&
-          lastDraw.events === events &&
-          lastDraw.evidence === loanEvidence
-        )
-          return;
-        debt = CanonicalProjections.debt(actuals, plan, model, loanEvidence);
-        const accountBalances = CanonicalAccountBalances.closing(actuals, model);
-        const combinedCash = CanonicalAccountBalances.combined(actuals, model);
-        const reserves = actuals.reserved_cash || [];
-        const hasReserves = reserves.length > 0;
-        if (initialiseVisibility) {
-          if (hasReserves) hiddenSeries.delete('cash');
-          initialiseVisibility = false;
-          saveSeriesPreferences();
-        }
-        const availableCash = hasReserves ? CanonicalAccountBalances.available(actuals, model) : combinedCash;
-        const cashLabel = hasReserves ? 'Cash' : accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
+      function renderSummary(chart) {
+        const { cash, accounts: accountBalances } = chart;
+        const { reserves, hasReserves, available: availableCash } = cash;
         const known = model.months.map((month, i) => ({month, value: availableCash[i]})).filter(point => Number.isFinite(point.value));
         const reserveSummary = $('analysis-reserve-summary');
         reserveSummary.hidden = !hasReserves;
         if (hasReserves) {
-          const total = reserves.reduce((sum, item) => sum + Math.round(item.balance * 100), 0) / 100;
           reserveSummary.replaceChildren();
           const currency = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
           const summary = document.createElement('strong');
           summary.textContent = reserves.map(item => item.label + ' · ' + item.pot_name + ' · ' + currency.format(item.balance)).join(' · ');
           const context = document.createElement('span');
-          context.textContent = 'Reserved for separate use. Available household cash today: ' + currency.format(actuals.cash - total) + '.';
+          context.textContent = 'Reserved for separate use. Available household cash today: ' + currency.format(cash.availableNow) + '.';
           reserveSummary.append(summary, context);
         }
         $('analysis-panel').querySelector('.analysis-basis').textContent =
           (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
           (hasReserves ? ' Cash is available household money after reserves. Cash including reserves shows the consolidated bank balance. Forecasts hold the reserved balance aside until the next bank refresh.' : '') +
           ' Expenditure covers net spending, bills, taxes, capital costs and financing payments.' +
-          (actuals.provider === 'monzo' && actuals.workspace_preset === 'personal' ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments. Linked loan reimbursements offset financing expenditure.' : '') +
+          (chart.personal ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments. Linked loan reimbursements offset financing expenditure.' : '') +
           (model.equityInfo
             ? ' Closing cash includes the full equity receipt; growth-budget allocations are tracked separately in the equity editor.'
             : '');
@@ -249,52 +174,31 @@
         $('analysis-summary').insertAdjacentHTML('beforeend',
           `<article class="analysis-metric"><span>${hasReserves ? 'Available cash at end of projection' : 'Cash on hand at end of projection'}</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
         renderFinancingStatus();
+      }
 
-        const financingPayments = CanonicalAnalysis.financingPayments(model).netValues;
-        const reimbursed = [...model.map.values()].some(node => node.reimbursement_of);
-        const spending = spendingLines(financingPayments);
-        const series = [
-          { id: 'revenue', label: accountBalances.length ? 'Income' : 'Revenue', values: CanonicalAccountBalances.combined(actuals, model, model.values.get('sales') || model.months.map(() => 0)) },
-          { id: 'expenditure', label: 'Expenditure', values: CanonicalAccountBalances.combined(actuals, model, CanonicalAnalysis.expenditure(model, financingPayments)) },
-          ...spending.primary,
-          { id: 'cash', label: cashLabel, values: availableCash },
-          ...(hasReserves ? [
-            { id: 'cash-total', label: 'Cash including reserves', values: combinedCash },
-            { id: 'cash-reserve', label: 'Reserved cash', values: CanonicalAccountBalances.reserved(actuals, model) },
-          ] : []),
-          {
-            id: 'payments',
-            label: reimbursed ? 'Financing payments (net)' : 'Financing payments',
-            values: CanonicalAccountBalances.combined(actuals, model, financingPayments),
-          },
-          { id: 'financing', label: 'Total loans', values: debt.values },
-        ];
-        if (accountBalances.length > 1) accountBalances.forEach((account, i) => series.push({
-          id: 'bank-' + account.id.replace(/[^A-Za-z0-9_-]/g, '-'),
-          label: account.name, account: true, color: accountColours[i % accountColours.length], values: account.values,
-        }));
-        // Reuse the debt projector's principal balances: these are breakdown curves,
-        // never additional funding, cash movements or a second amount in total loans.
-        for (const info of model.financingModels || []) {
-          if (!info.effective) continue;
-          const loan = debt.loans.find((l) => l.id === info.payment_id && l.method === 'model');
-          if (!loan) continue;
-          const balances = new Map(debt.futureMonths.map((month, i) => [month, loan.future[i]]));
-          const color = root.CanonicalModelColours?.forModel(info.id)?.stroke || '#8b66b2';
-          series.push({
-            id: 'loan-model-' + String(info.id).replace(/[^A-Za-z0-9_-]/g, '-'),
-            label: info.config.name,
-            model: true,
-            color,
-            values: model.months.map((month) =>
-              month < info.config.drawdown.slice(0, 7) ? null : (balances.get(month) ?? null),
-            ),
-          });
+      function renderAnalysis() {
+        readState();
+        if (!model) return;
+        const width = $('analysis-chart').clientWidth || Math.min(innerWidth - 36, 1300),
+          events = $('analysis-financing-events')?.checked === true;
+        if (
+          lastDraw?.model === model &&
+          lastDraw.width === width &&
+          lastDraw.events === events &&
+          lastDraw.evidence === loanEvidence
+        )
+          return;
+        debt = CanonicalProjections.debt(actuals, plan, model, loanEvidence);
+        const changed = !seriesCache || seriesCache.model !== model || seriesCache.actuals !== actuals || seriesCache.debt !== debt;
+        if (changed) {
+          const chart = root.CanonicalAnalysisSeries.build(actuals, model, debt);
+          seriesCache = { model, actuals, debt, chart };
+          preferences.initialise({ personal: chart.personal, hasReserves: chart.cash.hasReserves });
+          renderSummary(chart);
         }
-        balanceLineIds = series.filter(s => ['cash','cash-total','cash-reserve','financing'].includes(s.id) || s.account).map(s => s.id);
-        $('analysis-spending-focus').textContent = balanceLineIds.every(id => hiddenSeries.has(id)) ? 'Show balances' : 'Focus on spending';
-        renderLegend($('analysis-legend'), series);
-        const visibleSeries = [...series, ...spending.groups, ...spending.components].filter(s => visible(s.id));
+        const chart = seriesCache.chart;
+        renderSeriesControls(chart);
+        const visibleSeries = chart.all.filter(s => preferences.visible(s.id));
         const plot = CanonicalAnalysis.chart(model.months, visibleSeries, width);
         analysisPlot = plot;
         const stride = Math.max(1, Math.ceil(model.months.length / (width < 500 ? 3 : 7)));
@@ -333,7 +237,7 @@
           })
           .join('');
         const zero = `<line class="analysis-zero" x1="${plot.left}" x2="${plotRight}" y1="${plot.zero}" y2="${plot.zero}"/><rect class="analysis-zero-badge" x="${plot.left - 61}" y="${plot.zero - 12}" width="52" height="24" rx="6"/><text class="analysis-zero-label" x="${plot.left - 35}" y="${plot.zero + 4}" text-anchor="middle">£0</text>`;
-        const markers = renderEventMarkers(plot, visibleSeries);
+        const markers = renderEventMarkers(plot, visibleSeries, chart.cash);
         $('analysis-chart').innerHTML =
           `<svg viewBox="0 0 ${plot.width} ${plot.height}" aria-hidden="true">${negativeZone}${grid}${zero}${markers.guides}${lines}${markers.points}${labels}<g id="analysis-hover" hidden><line id="analysis-guide" class="analysis-guide" y1="${plot.top}" y2="${plotBottom}"/>${plot.series.map((s) => `<circle id="analysis-dot-${s.id}" class="analysis-dot analysis-${s.id}${s.model || s.account ? ' analysis-model-dot' : ''}"${s.color ? ` stroke="${s.color}"` : ''} r="4"/>`).join('')}</g></svg><div id="analysis-tooltip" class="analysis-tooltip" hidden></div>`;
         $('analysis-chart').onpointermove = (event) => {
@@ -455,7 +359,7 @@
       }
 
       /** Monthly marker groups keep coincident funding and payoff labels readable on phones. */
-      function renderEventMarkers(plot, series) {
+      function renderEventMarkers(plot, series, cash) {
         const visible = new Set(series.map((s) => s.id)),
           groups = new Map(),
           showFinancing = $('analysis-financing-events')?.checked === true;
@@ -467,7 +371,7 @@
           'debt_free',
         ]);
         for (const event of root.CanonicalAnalysisEvents?.collect(
-          actuals.reserved_cash?.length ? { ...model, closing: CanonicalAccountBalances.available(actuals, model) } : model,
+          cash.hasReserves ? { ...model, closing: cash.available } : model,
           debt,
           loanEvidence?.agreements || [],
         ) || []) {
@@ -563,29 +467,21 @@
 
       function toggleSeries(event) {
         const button = event.target.closest('[data-analysis-series]');
-        if (!button || !canToggle(button.dataset.analysisSeries)) return;
+        if (!button || !preferences.canToggle(button.dataset.analysisSeries)) return;
         const id = button.dataset.analysisSeries;
-        const focusContainer = button.closest('#analysis-spending-breakdown, #analysis-spending-legend, #analysis-legend');
-        if (spendingId(id)) {
-          if (shownSpending.has(id)) shownSpending.delete(id);
-          else shownSpending.add(id);
-        } else if (hiddenSeries.has(id)) hiddenSeries.delete(id);
-        else hiddenSeries.add(id);
-        saveSeriesPreferences();
+        const scope = button.closest('#analysis-flow-legend, #analysis-balance-legend, #analysis-account-legend, #analysis-spending-breakdown, #analysis-spending-legend');
+        preferences.toggle(id);
         lastDraw = null;
         renderAnalysis();
-        const next = focusContainer?.querySelector('[data-analysis-series="' + id + '"]') || $('analysis-spending-detail-label');
-        next.focus({ preventScroll: true });
+        const next = scope?.querySelector('[data-analysis-series="' + id + '"]');
+        const fallback = id.startsWith('bank-') ? $('analysis-account-detail-label') : $('analysis-spending-detail-label');
+        (next || fallback).focus({ preventScroll: true });
       }
       $('analysis-legend').addEventListener('click', toggleSeries);
       $('analysis-spending-controls').addEventListener('click', toggleSeries);
       $('analysis-spending-focus').addEventListener('click', () => {
-        const restore = balanceLineIds.every(id => hiddenSeries.has(id));
-        for (const id of balanceLineIds) {
-          if (restore) hiddenSeries.delete(id);
-          else hiddenSeries.add(id);
-        }
-        saveSeriesPreferences();
+        if (!seriesCache) return;
+        preferences.toggleFocus(seriesCache.chart.balanceLineIds);
         lastDraw = null;
         renderAnalysis();
       });

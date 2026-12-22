@@ -8,12 +8,11 @@ if (!defined('CASHFLOW_ROOT')) {
   ><div id="analysis-summary" class="analysis-summary"></div
   ><div id="analysis-reserve-summary" class="analysis-reserve-summary" hidden></div
   ><div class="analysis-chart-heading"
-    ><div id="analysis-legend" class="analysis-legend"
-      ><span class="analysis-key analysis-revenue">Revenue</span
-      ><span class="analysis-key analysis-expenditure">Expenditure</span
-      ><span class="analysis-key analysis-cash">Closing cash</span
-      ><span class="analysis-key analysis-payments">Financing payments</span
-      ><span class="analysis-key analysis-financing">Total loans</span></div
+    ><div id="analysis-legend" class="analysis-legend-groups">
+      <div class="analysis-legend-group"><strong>Monthly flows</strong><div id="analysis-flow-legend" class="analysis-legend"></div></div>
+      <div class="analysis-legend-group"><strong>Balances</strong><div id="analysis-balance-legend" class="analysis-legend"></div></div>
+      <details id="analysis-account-details" class="analysis-account-details" hidden><summary id="analysis-account-detail-label">Individual accounts</summary><div id="analysis-account-legend" class="analysis-legend"></div></details>
+    </div
     ><label
       class="model-switch analysis-financing-events-toggle"
       title="Show funding, repayments and agreement end dates"
@@ -33,7 +32,7 @@ if (!defined('CASHFLOW_ROOT')) {
     class="analysis-chart"
     tabindex="0"
     role="group"
-    aria-label="Monthly revenue, expenditure, cash, financing payments and outstanding loan balances. Move over a month or use the left and right arrow keys to see figures."
+    aria-label="Monthly revenue, expenditure, cash, reserves, financing payments and outstanding loan balances. Move over a month or use the left and right arrow keys to see figures."
   ></div
   ><div id="analysis-events" class="analysis-event-list" aria-label="Chart milestones and loan events"></div
   ><div id="analysis-event-details" class="analysis-event-details" role="status" hidden></div

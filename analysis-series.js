@@ -1,0 +1,157 @@
+/** Data and visibility for Analysis chart lines, independent of their DOM controls. */
+(function (root, factory) {
+  const common = typeof module === 'object' && module.exports;
+  const api = factory(
+    common ? require('./analysis.js') : root.CanonicalAnalysis,
+    common ? require('./account-balances.js') : root.CanonicalAccountBalances,
+    common ? require('./household-spending.js') : root.CanonicalHouseholdSpending,
+    common ? require('./model-colours.js') : root.CanonicalModelColours,
+  );
+  if (common) module.exports = api;
+  else root.CanonicalAnalysisSeries = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Analysis, Accounts, Spending, ModelColours) {
+  'use strict';
+  const balanceIds = new Set(['cash', 'cash-total', 'cash-reserve', 'financing']);
+  const overviewIds = new Set(['revenue', 'expenditure', 'payments', ...balanceIds]);
+  const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
+  const accountId = id => typeof id === 'string' && id.startsWith('bank-');
+  const canToggle = id => overviewIds.has(id) || spendingId(id) || accountId(id);
+  const categoryPrefix = 'spend-category-';
+  const categoryId = key => categoryPrefix + key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
+  const eatingOutId = categoryId('monzo:category:eating_out');
+  const defaultSpending = ['spend-without-property', 'spend-daily', 'spend-family', eatingOutId];
+  const spendingColours = ['#26776a', '#5d8f32', '#be598c', '#535da5', '#00869c', '#6d7872', '#9b6a2d', '#c48720'];
+  const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
+  const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
+
+  function build(actuals, model, debt) {
+    const personal = actuals.provider === 'monzo' && actuals.workspace_preset === 'personal';
+    const cash = Accounts.cashPosition(actuals, model);
+    const accounts = Accounts.closing(actuals, model);
+    const financingPayments = Analysis.financingPayments(model).netValues;
+    const reimbursed = [...model.map.values()].some(node => node.reimbursement_of);
+    const masked = values => Accounts.combined(actuals, model, values);
+    const line = (id, label, values, color) => ({ id, label, values, ...(color ? { color } : {}) });
+    const flow = [
+      line('revenue', accounts.length ? 'Income' : 'Revenue', masked(model.values.get('sales') || model.months.map(() => 0))),
+      line('expenditure', 'Expenditure', masked(Analysis.expenditure(model, financingPayments))),
+      line('payments', reimbursed ? 'Financing payments (net)' : 'Financing payments', masked(financingPayments)),
+    ];
+    const cashLabel = cash.hasReserves ? 'Cash' : accounts.length === 1 ? accounts[0].name : accounts.length ? 'Total closing cash' : 'Closing cash';
+    const balances = [line('cash', cashLabel, cash.available)];
+    if (cash.hasReserves) balances.push(
+      line('cash-reserve', 'Reserves', cash.reserved),
+      line('cash-total', 'Cash including reserves', cash.total),
+    );
+    balances.push(line('financing', 'Total loans', debt.values));
+    const accountLines = accounts.length > 1 ? accounts.map((account, i) => ({
+      ...line('bank-' + account.id.replace(/[^A-Za-z0-9_-]/g, '-'), account.name, account.values, accountColours[i % accountColours.length]),
+      account: true,
+    })) : [];
+    // Modelled outstanding debt is a breakdown of borrowing, never extra cash.
+    for (const info of model.financingModels || []) {
+      if (!info.effective) continue;
+      const loan = debt.loans.find(l => l.id === info.payment_id && l.method === 'model');
+      if (!loan) continue;
+      const series = new Map(debt.futureMonths.map((month, i) => [month, loan.future[i]]));
+      balances.push({ ...line('loan-model-' + String(info.id).replace(/[^A-Za-z0-9_-]/g, '-'), info.config.name,
+        model.months.map(month => month < info.config.drawdown.slice(0, 7) ? null : (series.get(month) ?? null)),
+        ModelColours.forModel(info.id).stroke), model: true });
+    }
+    const groups = [], detail = [];
+    if (personal) {
+      const breakdown = Spending.analysisSeries(model, financingPayments);
+      flow.splice(2, 0, line('spend-without-property', 'Expenditure excl. property works', masked(breakdown.withoutPropertyWorks), '#a24868'));
+      groups.push(line('spend-combined-household', 'Household (everyday + family)', masked(breakdown.household), '#7256a4'));
+      breakdown.sections.forEach((section, index) => {
+        groups.push(line('spend-' + section.id, section.label, masked(section.values), spendingColours[index]));
+        if (section.components.length) detail.push({ label: section.label, lines: section.components.map((component, i) =>
+          line(categoryId(component.key), component.label, masked(component.values), componentColours[(i + index * 3) % componentColours.length])) });
+      });
+    }
+    const components = detail.flatMap(section => section.lines);
+    return {
+      personal, cash, accounts, flow, balances, accountLines, groups, detail, components,
+      all: [...flow, ...balances, ...accountLines, ...groups, ...components],
+      balanceLineIds: [...balances, ...accountLines].filter(series => canToggle(series.id)).map(series => series.id),
+    };
+  }
+
+  function visibility(storage) {
+    const hiddenKey = 'canonical.analysis.hidden-series.v2';
+    const spendingKey = 'canonical.analysis.visible-spending.v2';
+    const focusKey = 'canonical.analysis.balance-focus.v1';
+    const read = key => {
+      try {
+        const values = JSON.parse(storage?.getItem(key) || 'null');
+        return Array.isArray(values) ? values : null;
+      } catch { return null; }
+    };
+    const savedHidden = read(hiddenKey);
+    const savedSpending = read(spendingKey);
+    const previousSpending = savedSpending === null ? read('canonical.analysis.visible-spending.v1') : null;
+    const hidden = new Set((savedHidden || ['cash-total', 'cash-reserve', ...(read('canonical.analysis.hidden-series.v1') || [])])
+      .filter(id => canToggle(id) && !spendingId(id)));
+    let spending = savedSpending ? new Set(savedSpending.filter(spendingId))
+      : previousSpending ? new Set([...previousSpending.filter(spendingId), eatingOutId]) : null;
+    let balanceRestore = read(focusKey);
+    let initialised = savedHidden !== null;
+    let migratedSpending = previousSpending !== null;
+
+    function save() {
+      try {
+        storage?.setItem(hiddenKey, JSON.stringify([...hidden]));
+        if (spending) storage?.setItem(spendingKey, JSON.stringify([...spending]));
+        if (balanceRestore) storage?.setItem(focusKey, JSON.stringify(balanceRestore));
+        else storage?.removeItem(focusKey);
+      } catch {}
+    }
+    function initialise({ personal, hasReserves }) {
+      let changed = false;
+      if (!initialised) {
+        if (hasReserves) hidden.delete('cash');
+        initialised = true;
+        changed = true;
+      }
+      if (personal && spending === null) {
+        spending = new Set(defaultSpending);
+        hidden.add('expenditure');
+        hidden.add('financing');
+        changed = true;
+      }
+      if (changed || migratedSpending) save();
+      migratedSpending = false;
+    }
+    function visible(id) {
+      return spendingId(id) ? spending?.has(id) === true : !hidden.has(id);
+    }
+    function toggle(id) {
+      if (!canToggle(id)) return;
+      if (spendingId(id)) {
+        if (!spending) spending = new Set();
+        if (spending.has(id)) spending.delete(id);
+        else spending.add(id);
+      } else if (hidden.has(id)) hidden.delete(id);
+      else hidden.add(id);
+      save();
+    }
+    function focused(ids) {
+      return ids.every(id => !visible(id));
+    }
+    function toggleFocus(ids) {
+      if (focused(ids)) {
+        // Restore the user's previous balance selection, including their choice
+        // to keep reserve and consolidated cash curves hidden.
+        const restore = balanceRestore?.filter(id => ids.includes(id)) || [];
+        for (const id of restore.length ? restore : ids.filter(id => id === 'cash')) hidden.delete(id);
+        balanceRestore = null;
+      } else {
+        balanceRestore = ids.filter(visible);
+        for (const id of ids) hidden.add(id);
+      }
+      save();
+    }
+    return { initialise, visible, toggle, focused, toggleFocus, canToggle };
+  }
+  return { build, visibility, categoryId };
+});
