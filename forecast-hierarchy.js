@@ -63,6 +63,9 @@
         map.set(node.id, { ...node, parent: parent.id, stock_source_parent: node.parent });
       }
     cashAllocation.vehicleHistory(map, plan, snapshot.as_of, { ancestors });
+    cashAllocation.agreementHistory(map, plan, snapshot.as_of, {
+      ancestors, ruleFor, scheduled: schedules.scheduled,
+    }, snapshot.agreement_history_allocations || []);
     return map;
   }
 

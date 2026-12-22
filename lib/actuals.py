@@ -15,6 +15,7 @@ def configure_accounts(accounts):
     from runtime import config
     settings = config().get("xero", {})
     selected = set(settings.get("cash_account_ids", []))
+    historical = set(settings.get("historical_cash_account_ids", []))
     CASH_NAMES.clear()
     HISTORICAL_CASH_NAMES.clear()
     LOAN_CODES.clear()
@@ -27,7 +28,7 @@ def configure_accounts(accounts):
             continue
         name = account.get("Name", "").strip()
         if name:
-            target = HISTORICAL_CASH_NAMES if account.get("Status") == "ARCHIVED" else CASH_NAMES
+            target = HISTORICAL_CASH_NAMES if account.get("AccountID") in historical or account.get("Status") == "ARCHIVED" else CASH_NAMES
             target.add(name)
 
 
@@ -131,6 +132,10 @@ def category(account, amount):
     code = account.get("Code", "")
     kind = account.get("Type", "")
     name = account.get("Name", "").lower()
+    from runtime import config
+    override = config().get("xero", {}).get("account_categories", {}).get(code)
+    if override in dict(ROOTS):
+        return override
     if any(
         x in name for x in ["wages", "payroll", "pension", "tax payable"]
     ):
@@ -377,6 +382,11 @@ def supplier_bills(db, as_of):
                 else None
             ),
         }
+    from runtime import config
+    selected_terms = {name.casefold() for name in config().get('xero', {}).get('supplier_terms_names', [])}
+    for id, contact in contacts.items():
+        if contact.get('Name', '').strip().casefold() in selected_terms:
+            terms.setdefault(id, {'name': contact['Name'], 'terms': None})
     return {
         "schema_version": 1,
         "as_of": as_of,
@@ -1293,6 +1303,17 @@ def build(database):
                 },
             }
         )
+    # Private deployment classifications retain stable row IDs across upgrades.
+    from runtime import config
+    for override in config().get('xero', {}).get('row_reclassifications', []):
+        for line in result:
+            parent = nodes.get(line.get('parent'), {})
+            if (line.get('account_code') == override.get('account_code')
+                    and parent.get('label') in override.get('parent_labels', [])
+                    and override.get('parent') in dict(ROOTS)):
+                parent['parent'] = override['parent']
+                parent['label'] = override.get('label', parent['label'])
+                line['label'] = line['label'].replace('\x16', '£')
     used = set(id for id, _ in ROOTS)
     for line in result:
         parent = line.get("parent")

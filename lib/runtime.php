@@ -51,7 +51,8 @@ function cf_runtime_actuals(array $data, ?array $profile = null): array
         $data['primary_bank_id'] = $id;
     }
     require_once __DIR__ . '/presets.php';
-    $labels = cf_preset($profile)['roots'];
+    $labels = array_merge(cf_preset($profile)['roots'], $config['root_labels'] ?? []);
+    if (!empty($config['agreement_history_allocations'])) $data['agreement_history_allocations'] = $config['agreement_history_allocations'];
     if (($config['workspace_preset'] ?? 'personal') === 'personal' && ($data['provider'] ?? '') === 'monzo') {
         $data['workspace_preset'] = 'personal';
     }

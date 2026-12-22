@@ -69,6 +69,8 @@ function cf_history_inputs(): array
     $files['deployment-profile.json'] = cf_history_json([
         'primary_bank_id' => $config[$provider]['primary_bank_id'] ?? '',
         'workspace_preset' => $config['workspace_preset'] ?? 'personal',
+        'root_labels' => $config['root_labels'] ?? [],
+        'agreement_history_allocations' => $config['agreement_history_allocations'] ?? [],
     ]);
     return $files;
 }

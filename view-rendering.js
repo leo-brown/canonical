@@ -36,5 +36,13 @@
       if (frame) env.cancelAnimationFrame(frame);
     };
   }
-  return { panels, observeWidth };
+  // Worker completion follows snapshot publication by a few seconds. A completed
+  // job can therefore be newer while still referring to the exact loaded data.
+  function sameBankSnapshot(a, b) {
+    if (!a?.generated_at || !b?.generated_at) return false;
+    return ['as_of', 'generated_at', 'import_completed_at', 'data_updated_at',
+      'reconciliation_revision', 'reconciliation_version', 'primary_bank_id']
+      .every(key => a[key] === b[key]);
+  }
+  return { panels, observeWidth, sameBankSnapshot };
 });

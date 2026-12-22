@@ -134,5 +134,65 @@
     }
   }
 
-  return { vehicleHistory };
+  function agreementHistory(map, plan, asOf, { ancestors, ruleFor, scheduled }, mappings = []) {
+    for (const mapping of mappings) {
+      const source = map.get(mapping.source_id);
+      if (!source || (mapping.loan_family && source.loan_family !== mapping.loan_family) || !ancestors(source, map).some((node) => node.id === 'financing'))
+        continue;
+      const targets = (plan.manuals || [])
+        .filter((node) => node.id.startsWith(mapping.target_prefix) && /^\d+$/.test(node.id.slice(mapping.target_prefix.length)))
+        .map((node) => map.get(node.id))
+        .filter((node) => node && ancestors(node, map).some((parent) => parent.id === 'financing'));
+      if (!targets.length) continue;
+
+      // Agreement matching requires uniqueness across every recorded source row.
+      const counts = sourceCounts(map.values());
+      const evidence = monthlyEvidence(source.cash_events);
+      const copy = { ...source, history: { ...source.history }, cash_events: [] };
+      let changed = false;
+      for (const event of source.cash_events || []) {
+        const month = event.date?.slice(0, 7);
+        if (!isAllocatable(event, asOf, counts, evidence, source.history)) {
+          copy.cash_events.push(event);
+          continue;
+        }
+        const matches = targets.filter((target) => {
+          const rule = ruleFor(target, map, plan, asOf);
+          if (rule.frequency !== 'monthly' || (rule.sign || -1) > 0 || rule.growth || rule.increment)
+            return false;
+          const base = scheduled(rule, [month], month + '-00')[0];
+          const override = rule.overrides?.[month];
+          if (!base || override?.exclude) return false;
+          return (
+            cents(event.amount) === base ||
+            (override?.amount === undefined &&
+              override?.uplift < 0 &&
+              cents(event.amount) === base + cents(override.uplift))
+          );
+        });
+        if (matches.length !== 1) {
+          copy.cash_events.push(event);
+          continue;
+        }
+        const target = matches[0];
+        const amount = cents(event.amount);
+        target.history[month] = (cents(target.history[month] || 0) + amount) / 100;
+        target.cash_events = [
+          ...(target.cash_events || []),
+          {
+            ...event,
+            source_row_id: source.id,
+            agreement_reference: target.id.split('-').at(-1),
+          },
+        ];
+        const left = cents(copy.history[month] || 0) - amount;
+        if (left) copy.history[month] = left / 100;
+        else delete copy.history[month];
+        changed = true;
+      }
+      if (changed) map.set(source.id, copy);
+    }
+  }
+
+  return { vehicleHistory, agreementHistory };
 });
