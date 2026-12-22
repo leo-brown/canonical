@@ -159,7 +159,7 @@
         if (Math.abs(rule.loan.balance - loan.balance) > 0.01)
           issue(
             loan,
-            'The entered starting principal differs from the current Xero book balance.',
+            loan.mortgage ? 'The forecast starting principal differs from the tracked mortgage balance.' : 'The entered starting principal differs from the current Xero book balance.',
             'balance',
           );
         const actualCash = forecast.forecastValues.get(id) || [];
@@ -167,7 +167,7 @@
           const extra = (rule.model_principal_payments || [])
             .filter((p) => p.date.slice(0, 7) === months[i])
             .reduce((v, p) => v + cents(p.amount), 0);
-          if (Math.abs(cents(-(actualCash[i] || 0)) - cents(schedule[i].payment) - extra) > 1) {
+          if (Math.abs(cents(-(actualCash[i] || 0)) - cents(schedule[i].cash_payment ?? schedule[i].payment) - extra) > 1) {
             issue(
               loan,
               'Cash exceptions differ from its amortisation schedule. The debt curve follows the entered loan terms.',
@@ -372,7 +372,7 @@
             exceptionInfo.excludedBalance.toFixed(2) +
             ' GBP from projected borrowing only; original Xero balances and historical stocks remain intact. '
           : '') +
-        'Positive Xero loan principal, including director loans, plus enabled borrowing models. Credit cards are separate. Grants, fees and future interest are excluded from principal. Model principal stays unchanged until its first payment date, then follows the shared repayment schedule. Unresolved balances stay outstanding and unmatched finance agreements prevent a confirmed debt-free date.',
+        (snapshot.provider === 'monzo' ? 'Entered mortgage principal, with later repayments estimated, plus enabled borrowing models. ' : 'Positive Xero loan principal, including director loans, plus enabled borrowing models. ') + '  Credit cards are separate. Grants, fees and future interest are excluded from principal. Model principal stays unchanged until its first payment date, then follows the shared repayment schedule. Unresolved balances stay outstanding and unmatched finance agreements prevent a confirmed debt-free date.',
     };
   }
   return { project };

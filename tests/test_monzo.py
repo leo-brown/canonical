@@ -69,6 +69,26 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_mortgages_match_payments_without_duplicate_cash_and_retain_terms(self):
+        a = {**tx('mortgage',-140000,'cash','Example lender'),'notes':'MTG 12345678'}
+        b = tx('funding',-205000,'transfers','Example funding account')
+        account_data = account('acc_joint','Joint',100000,a,b)
+        common = {'lender':'Example bank','account_number':'12345678','sort_code':'12-34-56','property_value':425000,'principal':283708,'balance':221733,'settled':61974,'balance_as_of':'2025-01-20','rate':4.62,'rate_until':'2027-03-31','follow_on_rate':None,'payment':1400,'cash_payment':1400,'estimated_payment':1400,'early_repayment_charge':1,'payment_day':6,'bank_id':'acc_joint'}
+        state={'revision':1,'mortgages':{'ground':{**common,'name':'Ground'},'upper':{**common,'name':'Upper','account_number':'87654321','match_payee':'Example funding account','rate':5.5,'follow_on_rate':8.24,'payment':2028,'cash_payment':2050,'payment_day':1}}}
+        before,_=actuals.build([account_data],'2025-01-20','2025-01-20T12:00:00Z')
+        after,ledger=actuals.build([account_data],'2025-01-20','2025-01-20T12:00:00Z',reconciliation=state)
+        self.assertEqual(before['cash_history'],after['cash_history'])
+        self.assertEqual(len(after['loans']),2)
+        names={x['name']:x for x in after['loans']}
+        self.assertEqual(names['Ground']['balance'],221733)
+        self.assertEqual(names['Ground']['mortgage']['account_last4'],'5678')
+        nodes={n['id']:n for n in after['nodes']}
+        self.assertEqual(nodes['monzo:mortgage:ground']['history']['2025-01'],-1400)
+        self.assertEqual(nodes['monzo:mortgage:upper']['history']['2025-01'],-2050)
+        self.assertEqual(nodes['monzo:mortgage:upper']['suggestion']['loan']['funding_extra'],22)
+        self.assertEqual(nodes['monzo:mortgage:upper']['suggestion']['loan']['follow_on_rate'],8.24)
+        self.assertTrue(all(r['reconciliation_rule_kind']=='mortgage' for r in ledger['accounts'][0]['rows']['2025-01']))
+
     def test_exact_source_bank_rule_and_known_unpaired_transfer(self):
         from integrations.monzo.reconciliation import counterparty_account_key
         source = {'name':'Same Payer','account_number':'12345678','sort_code':'12-34-56'}

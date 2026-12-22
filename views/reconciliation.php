@@ -7,7 +7,7 @@ $base = htmlspecialchars(cf_base_path(), ENT_QUOTES, 'UTF-8');
   <p id="reconcile-message" role="status" class="reconcile-message" hidden></p>
   <form id="reconcile-filters" class="reconcile-filters">
     <label>Account<select id="reconcile-bank"><option value="all">All accounts</option></select></label>
-    <label>Status<select id="reconcile-status"><option value="pending">To review</option><option value="reviewed">Reconciled</option><option value="automatic">Automatic transfers</option><option value="all">All transactions</option></select></label>
+    <label>Status<select id="reconcile-status"><option value="pending">To review</option><option value="reviewed">Reconciled</option><option value="automatic">Automatic matches</option><option value="all">All transactions</option></select></label>
     <label>Type<select id="reconcile-direction"><option value="all">All transactions</option><option value="in">Money in</option><option value="out">Money out</option></select></label>
     <label>Month<input type="month" id="reconcile-month"></label><label>Category<select id="reconcile-filter-category"><option value="">All categories</option></select></label>
     <label class="reconcile-search">Search<input id="reconcile-search" type="search" placeholder="Payee, reference or category" maxlength="100"></label><button type="submit" class="button button-dark">Search</button>

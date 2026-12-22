@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 3
+RECONCILIATION_VERSION = 4
 
 
 def canonical_category(category):
@@ -15,6 +15,8 @@ def canonical_category(category):
 def categories(state):
     result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
+    result.update({f'mortgage:{key}': {'label': f'Mortgage — {mortgage["name"]}', 'root': 'financing'}
+                   for key, mortgage in (state.get('mortgages') or {}).items()})
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}
                    for key, name in (state.get('salary_sources') or {}).items()})
     return result
@@ -56,6 +58,11 @@ def classify(row, state, catalog):
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='other', transfer=True, reconciliation_status='automatic')
         return
     decisions = state.get('transactions') or {}
+    mortgage = row.get('mortgage_match')
+    if mortgage and mortgage in (state.get('mortgages') or {}):
+        category = 'mortgage:' + mortgage
+        row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='financing', transfer=False, reconciliation_status='automatic', reconciliation_rule_kind='mortgage')
+        return
     bank_rule = (state.get('counterparty_rules') or {}).get(row.get('reconciliation_counterparty'), {})
     rule = bank_rule.get('category') or (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
     if not rule:

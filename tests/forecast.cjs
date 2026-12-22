@@ -23,3 +23,12 @@ assert.deepEqual(completeHistory.rows.map(row=>row.id),['payment']);
 assert.equal(JSON.stringify({source,plan}),before);
 for(const test of Checks.regressions())test.run();
 console.log('PASS: generic income/expense forecast, dated ledger, immutable input and built-in financial regressions.');
+
+// Tracked mortgage terms use lender instalments for principal, external funding for bank cash.
+const mortgageSchedule=R.loanSchedule({frequency:'loan',anchor:'2027-01-01',loan:{balance:284865,rate:5.5,term:240,payment:2028,funding_extra:22,rate_until:'2027-03-31',follow_on_rate:8.24}},['2027-01','2027-02','2027-03','2027-04'],'2026-12-22',{});
+assert.equal(mortgageSchedule.schedule[0].payment,2028);
+assert.equal(mortgageSchedule.schedule[0].cash_payment,2050);
+assert.equal(mortgageSchedule.values[0],-205000);
+assert.equal(mortgageSchedule.schedule[3].rate,8.24);
+assert.ok(mortgageSchedule.schedule[3].payment>2028);
+assert.equal(Math.round((mortgageSchedule.schedule[3].cash_payment-mortgageSchedule.schedule[3].payment)*100),2200);

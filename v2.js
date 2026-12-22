@@ -645,6 +645,7 @@ const loanWorkspace = CanonicalLoanWorkspaceUI.create({
   renderBorrowing: () => planningModelsView?.renderBorrowing(),
   clearFinancingDetails: () => financingWorkspace.clearOpenedDetails(),
   editFinancingDetails: () => financingWorkspace.editOpenedDetails(),
+  editMortgage: id => mortgageView?.open(id),
 });
 const financingWorkspace = CanonicalFinancingWorkspaceUI.create({
   state: workspaceState,
@@ -663,6 +664,8 @@ const financingWorkspace = CanonicalFinancingWorkspaceUI.create({
 });
 // Keep entry points used by existing views and browser checks in the bootstrap.
 function openEditor(...args) {
+  const mortgageId = model?.map.get(args[0])?.mortgage_id;
+  if (mortgageId && mortgageView) return mortgageView.open(mortgageId);
   return ruleEditor.openEditor(...args);
 }
 function renderRecurring() {
@@ -1317,6 +1320,16 @@ const ledgerView = CanonicalLedgerUI.create({
   remember: rememberView,
   saved: savedView?.ledger || {},
 });
+const mortgageView = globalThis.CanonicalMortgageUI?.create({
+  $, api, getState: () => ({ actuals }),
+  async onUpdated(id) {
+    actuals = await api('actuals');
+    if (plexusData?.synced_at) actuals.plexus = plexusData;
+    render();
+    const loan = actuals.loans?.find(item => item.mortgage?.id === id);
+    if (loan) { activeLoanTab = 'existing'; switchTab('loans'); loanWorkspace.openLoanDetails(loan.name); }
+  },
+});
 const requestedView = new URLSearchParams(location.search);
 let reconciliationReload = false;
 const reconciliationView = globalThis.CanonicalReconciliationView?.create({
@@ -1415,6 +1428,8 @@ if (!checksView && $('run-checks'))
     ].includes(savedView?.tab)
       ? savedView.tab
       : 'analysis';
+    if (actuals.loans?.some(loan => loan.mortgage) && activeLoanTab === 'offers') activeLoanTab = 'existing';
+    if (requestedView.get('view') === 'loans') { activeTab = 'loans'; activeLoanTab = 'existing'; }
     if (requestedView.get('view') === 'reconcile' && providerModules.monzo?.enabled) activeTab = 'reconcile';
     if (activeTab === 'reconcile' && !providerModules.monzo?.enabled) activeTab = 'analysis';
     render();

@@ -126,6 +126,8 @@
           payment: base ? base[i] : (p?.payment ?? cash),
           fees: base ? round(cash - base[i]) : null,
           forecast_cash: cash,
+          expected_cash: p?.cash_payment ?? p?.payment ?? cash,
+          rate: p?.rate ?? terms?.rate ?? null,
           interest: p?.interest ?? null,
           principal: p?.principal ?? null,
           closing: base ? remaining : (p?.payment_balance ?? p?.balance ?? null),
@@ -174,7 +176,7 @@
       );
     }
     const hasCashExceptions =
-      kind === 'fixed' && rows.some((r) => Math.abs(r.forecast_cash - r.payment) > 0.005);
+      kind === 'fixed' && rows.some((r) => Math.abs(r.forecast_cash - (r.expected_cash ?? r.payment)) > 0.005);
     if (hasCashExceptions)
       warnings.push(
         'Month exceptions change cashflow payments. The interest, capital and balances below follow the saved loan terms; the separate cashflow column shows those exceptions.',

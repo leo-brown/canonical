@@ -58,7 +58,7 @@ function makeRow(row) {
   const description = element('td'); description.append(element('strong',row.description)); if(row.reference) description.append(element('small',row.reference));
   const amount = element('td', money.format(row.amount), row.amount > 0 ? 'amount-in' : 'amount-out');
   const category = element('td'); const action = element('td',undefined,'reconcile-row-buttons');
-  if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small','Automatically reconciled')); action.append(element('span','Transfer')); }
+  if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small','Automatically reconciled')); action.append(element('span',row.rule_kind==='mortgage'?'Mortgage repayment':'Transfer')); }
   else {
     const select=categorySelect(row); const remember=element('input'); remember.type='checkbox';
     const rememberLabel=element('label',undefined,'remember-payee'); rememberLabel.append(remember,document.createTextNode(row.can_remember_account?'Remember bank account':'Remember payee')); rememberLabel.title=row.can_remember_account?'Match the same bank account, direction and Monzo account.':'Apply to matching payee and direction. Salary rules apply to this account.';
@@ -94,7 +94,7 @@ function render(data) {
   }
   $('reconcile-projects').hidden=!projectCards.children.length;
   const summary=$('reconcile-summary');summary.replaceChildren();
-  for(const [label,key] of [['To review','pending'],['Reconciled','reviewed'],['Automatic transfers','automatic']]) {
+  for(const [label,key] of [['To review','pending'],['Reconciled','reviewed'],['Automatic matches','automatic']]) {
     const item=element('article');item.append(element('span',label),element('strong',data.counts[key].toLocaleString('en-GB')));summary.append(item);
   }
   rowControls.clear();

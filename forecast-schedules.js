@@ -132,6 +132,8 @@
     );
     const anchor = rule.anchor || asOf,
       day = Number(anchor.slice(8, 10));
+    let activeRate = loan.rate;
+    const fundingExtra = cents(loan.funding_extra || 0);
     const current = asOf.slice(0, 7),
       // Offers have no recorded cash. Only existing loans reconcile past instalments.
       pending = cashHistory
@@ -169,9 +171,13 @@
         nextExtra++;
       }
       if (!balance) break;
+      if (loan.rate_until && Number.isFinite(loan.follow_on_rate) && date > loan.rate_until && activeRate !== loan.follow_on_rate) {
+        activeRate = loan.follow_on_rate;
+        planned = cents(loanMath.payment(balance / 100, activeRate, Math.max(1, loan.term - i)));
+      }
       if (phased && i === interestMonths && !(loan.payment > 0))
-        planned = cents(loanMath.payment(balance / 100, loan.rate, loan.term - interestMonths));
-      const interest = Math.max(0, Math.round((balance * loan.rate) / 1200) - (unpaid?.paid || 0));
+        planned = cents(loanMath.payment(balance / 100, activeRate, loan.term - interestMonths));
+      const interest = Math.max(0, Math.round((balance * activeRate) / 1200) - (unpaid?.paid || 0));
       const paysInterestOnly = interestOnly || (phased && i < interestMonths);
       if ((i === 0 || (phased && i === interestMonths)) && !paysInterestOnly && planned <= interest)
         warnings.push(
@@ -187,13 +193,16 @@
               : paysInterestOnly
                 ? interest
                 : Math.min(planned, balance + interest),
-        principal = payment - interest;
+        principal = payment - interest,
+        bankPayment = payment > 0 ? Math.max(0, payment + fundingExtra) : 0;
       balance -= principal;
       cents(balance / 100);
       const key = date.slice(0, 7),
         previous = payments.get(key);
       payments.set(key, {
         payment: payment + (previous?.payment || 0),
+        cash_payment: bankPayment + (previous?.cash_payment || 0),
+        rate: activeRate,
         interest: interest + (previous?.interest || 0),
         principal: principal + (previous?.principal || 0),
         balance,
@@ -203,7 +212,7 @@
                 ...(previous?.cash || []),
                 {
                   date,
-                  payment: payment / 100,
+                  payment: bankPayment / 100,
                   interest: interest / 100,
                   principal: principal / 100,
                   balance: balance / 100,
@@ -231,6 +240,8 @@
       schedule[i] = payment
         ? {
             payment: payment.payment / 100,
+            ...(fundingExtra ? { cash_payment: payment.cash_payment / 100 } : {}),
+            ...(loan.funding_extra !== undefined || loan.follow_on_rate !== undefined ? { rate: payment.rate } : {}),
             interest: payment.interest / 100,
             principal: payment.principal / 100,
             balance: closing / 100,
@@ -240,7 +251,7 @@
         : { payment: 0, interest: 0, principal: 0, balance: closing / 100 };
     }
     return {
-      values: schedule.map((payment) => (payment.payment === 0 ? 0 : -cents(payment.payment))),
+      values: schedule.map((payment) => (payment.payment === 0 ? 0 : -cents(payment.cash_payment ?? payment.payment))),
       schedule,
       warnings,
     };

@@ -63,6 +63,7 @@ function cf_frontend_scripts(): array
         'rule-editor-ui.js',
         'sales-workspace-ui.js',
         'loan-workspace-ui.js',
+        'mortgage-ui.js',
         'pipe-advance-ui.js',
         'financing-workspace-ui.js',
         'valuation-view.js',

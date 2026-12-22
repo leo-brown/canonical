@@ -11,6 +11,7 @@ require __DIR__ . '/dialogs/director-commitment.php';
 require __DIR__ . '/dialogs/bill.php';
 require __DIR__ . '/dialogs/checks.php';
 require __DIR__ . '/dialogs/loan-detail.php';
+require __DIR__ . '/dialogs/mortgage.php';
 require __DIR__ . '/dialogs/equity.php';
 require __DIR__ . '/dialogs/financing-model.php';
 require __DIR__ . '/dialogs/pipe-advance.php';

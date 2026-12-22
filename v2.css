@@ -5168,3 +5168,7 @@ main {
 /* Account line controls share the existing chart legend and its pressed state. */
 .analysis-account-key:before { height: 12px; width: 12px; border: 1px solid currentColor; background: currentColor; border-radius: 3px; }
 .analysis-account-key.is-muted:before { background: transparent; }
+
+.mortgage-terms-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
+.mortgage-terms-grid label { font-size:13px; }
+.mortgage-terms-grid input { display:block; margin-top:5px; }

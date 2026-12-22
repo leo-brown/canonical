@@ -202,6 +202,16 @@ class ModuleApi(unittest.TestCase):
         _,page=self.request('monzo-reconciliation',{'action':'list','status':'all'})
         self.assertEqual({row['id']:row['category'] for row in page['rows']},{'receipt':salary,'market':'shopping','market2':'groceries'})
         self.assertEqual(next(row for row in page['rows'] if row['id']=='market')['rule_kind'],'bank_account')
+        state_file=self.work/'data/monzo-reconciliation.json';state=json.loads(state_file.read_text());state['mortgages']={'example':{'name':'Example mortgage','account_number':'12345678','lender':'Example lender'}};state_file.write_text(json.dumps(state))
+        snapshot_file=self.work/'data/actuals.json';snapshot=json.loads(snapshot_file.read_text());snapshot['as_of']='2025-01-20';snapshot_file.write_text(json.dumps(snapshot))
+        terms={'balance':190000,'balance_as_of':'2025-01-20','rate':4.5,'rate_until':'2027-03-31','follow_on_rate':6.0,'payment':1200,'cash_payment':1220,'payment_day':1,'property_value':300000,'principal':220000,'settled':30000,'early_repayment_charge':1}
+        status,result=self.request('monzo-reconciliation',{'action':'mortgage_update','id':'example','revision':4,'terms':terms})
+        self.assertEqual(status,200,result)
+        saved=json.loads(state_file.read_text())['mortgages']['example']
+        self.assertEqual(saved['balance'],190000)
+        self.assertEqual(saved['follow_on_rate'],6.0)
+        self.assertEqual(saved['account_number'],'12345678')
+
 
 
     def test_monzo_settings_reports_opening_date_and_precise_coverage(self):

@@ -230,6 +230,7 @@ def apply_saved_reconciliation():
                             counterparty = raw.get('counterparty') or {}
                             row['reconciliation_counterparty'] = actuals.counterparty_account_key(account['id'], raw['amount'], counterparty)
                             row['managed_transfer'] = counterparty.get('account_id') in selected_ids and counterparty.get('account_id') != account['id']
+                            row['mortgage_match'] = actuals.match_mortgage(raw, row['description'], account['id'], state.get('mortgages') or {})
                         rows.append(row)
             updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state, combined_from=snapshot.get('monzo_history_from'))
             if updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']:

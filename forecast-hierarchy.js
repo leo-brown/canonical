@@ -129,6 +129,7 @@
         if (own[key] !== undefined && own[key] !== null) rule[key] = own[key];
       if (parent.id !== node.id) inherited = parent.label;
     }
+    if (node.mortgage_id) for (const field of ['frequency','base','sign','anchor','loan']) rule[field] = node.suggestion[field];
     rule.inherited = inherited;
     rule.confirmed = Object.prototype.hasOwnProperty.call(plan.rules || {}, node.id);
     return rule;

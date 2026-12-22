@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'counterparty_rules' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'counterparty_rules' => [], 'mortgages' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -23,6 +23,7 @@ function cf_reconciliation_catalog(array $state): array
 {
     $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
+    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => 'Mortgage — ' . $mortgage['name'], 'root' => 'financing'];
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
     return $catalog;
 }
@@ -68,6 +69,7 @@ function cf_reconciliation_assignment(array $row, array $state): array
     $base = cf_reconciliation_category($row['base_category'] ?? $row['category']);
     if (!empty($row['internal_transfer']) || !empty($row['managed_transfer'])) return ['category' => 'transfers', 'status' => 'automatic'];
     if ($base === 'pots') return ['category' => 'pots', 'status' => 'automatic'];
+    if (isset($state['mortgages'][$row['mortgage_match'] ?? ''])) return ['category' => 'mortgage:' . $row['mortgage_match'], 'status' => 'automatic', 'rule_kind' => 'mortgage'];
     $decision = $state['transactions'][$row['id']] ?? null;
     if ($decision !== null) return ['category' => cf_reconciliation_category($decision), 'status' => 'confirmed'];
     $bank_rule = $state['counterparty_rules'][$row['reconciliation_counterparty'] ?? ''] ?? null;
@@ -168,7 +170,21 @@ function cf_reconciliation_save(array $input): array
         $state = cf_reconciliation_state();
         if (($input['revision'] ?? null) !== $state['revision']) cf_json(['error' => 'Reconciliation changed in another session. Reload the list and try again.'], 409);
         $action = $input['action'];
-        if ($action === 'add_category' || $action === 'add_salary') {
+        if ($action === 'mortgage_update') {
+            $id = $input['id'] ?? '';
+            $terms = $input['terms'] ?? null;
+            if (!is_string($id) || !isset($state['mortgages'][$id]) || !is_array($terms)) cf_json(['error' => 'Choose an existing mortgage.'], 422);
+            $fields = ['balance','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','payment_day','property_value','principal','settled','early_repayment_charge'];
+            if (array_diff(array_keys($terms), $fields) || array_diff($fields, array_keys($terms))) cf_json(['error' => 'Enter the mortgage terms.'], 422);
+            foreach (['balance','payment','cash_payment','principal','settled'] as $field) if (!cf_number($terms[$field], 0, 1e9)) cf_json(['error' => 'Enter valid mortgage amounts.'], 422);
+            foreach (['rate','early_repayment_charge'] as $field) if (!cf_number($terms[$field], 0, 100)) cf_json(['error' => 'Enter valid annual and repayment charge rates.'], 422);
+            if (($terms['property_value'] !== null && !cf_number($terms['property_value'], 0, 1e9)) ||
+                ($terms['follow_on_rate'] !== null && !cf_number($terms['follow_on_rate'], 0, 100)) ||
+                !cf_date($terms['balance_as_of']) || ($terms['rate_until'] !== '' && !cf_date($terms['rate_until'])) ||
+                !is_int($terms['payment_day']) || $terms['payment_day'] < 1 || $terms['payment_day'] > 31 ||
+                $terms['balance_as_of'] > (cf_read('actuals.json',[])['as_of'] ?? '')) cf_json(['error' => 'Check the mortgage dates, rates and payment day. The statement date must be within the imported bank history.'], 422);
+            $state['mortgages'][$id] = array_merge($state['mortgages'][$id], $terms);
+        } elseif ($action === 'add_category' || $action === 'add_salary') {
             $name = trim(is_string($input['name'] ?? null) ? $input['name'] : '');
             if ($name === '' || strlen($name) > 100) cf_json(['error' => 'Enter a name of up to 100 characters.'], 422);
             $key = substr(hash('sha256', strtolower($name)), 0, 20);
@@ -254,6 +270,6 @@ function cf_reconciliation_api(): void
         $worker = cf_read('monzo-reconciliation-status.json', []);
         cf_json(['revision' => $state['revision'], 'applied_revision' => $snapshot['reconciliation_revision'] ?? null, 'ready' => isset($index['reconciliation_revision']), 'worker_status' => ($worker['revision'] ?? null) === $state['revision'] ? ($worker['status'] ?? '') : '']);
     }
-    if (in_array($action, ['save', 'add_category', 'add_salary'], true)) cf_json(cf_reconciliation_save($input));
+    if (in_array($action, ['save', 'add_category', 'add_salary', 'mortgage_update'], true)) cf_json(cf_reconciliation_save($input));
     cf_json(['error' => 'Invalid reconciliation action.'], 422);
 }
