@@ -35,6 +35,19 @@ function cf_monzo_public(array $config): array
     ];
 }
 
+function cf_monzo_credential_problem(array $settings): ?string
+{
+    $id = $settings['client_id'] ?? '';
+    $secret = $settings['client_secret'] ?? '';
+    if (preg_match('/^(user_|acc_)/', $id)) {
+        return 'Use the OAuth Client ID from Monzo Developer Tools → Clients (usually starts oauth2client_).';
+    }
+    if (strpos($secret, 'eyJ') === 0 && substr_count($secret, '.') === 2) {
+        return 'Use the confidential Client secret from the same Monzo client. The value entered appears to be a temporary Playground access token.';
+    }
+    return null;
+}
+
 function cf_monzo_validate(array $settings, array $previous): array
 {
     $allowed = ['client_id', 'client_secret', 'redirect_uri', 'report_start', 'account_ids', 'primary_bank_id', 'category_overrides'];
@@ -45,6 +58,8 @@ function cf_monzo_validate(array $settings, array $previous): array
         if (!is_string($m[$key] ?? null) || strlen($m[$key]) > $max) cf_json(['error' => 'Check Monzo settings.'], 422);
     }
     $m['client_id'] = trim($m['client_id']);
+    $m['client_secret'] = trim($m['client_secret']);
+    if ($problem = cf_monzo_credential_problem($m)) cf_json(['error' => $problem], 422);
     if ((bool) $m['client_id'] !== (bool) $m['client_secret'] || !cf_date($m['report_start'] ?? null)) {
         cf_json(['error' => 'Monzo requires a client ID, client secret and valid history date.'], 422);
     }
@@ -79,6 +94,7 @@ function cf_monzo_start(): void
     $config = cf_runtime_config();
     if (!(cf_modules($config)['monzo']['active'] ?? false)) cf_json(['error' => 'Enable Monzo and save its credentials and callback URL first.'], 409);
     $m = $config['monzo'];
+    if ($problem = cf_monzo_credential_problem($m)) cf_json(['error' => $problem], 422);
     session_start();
     $state = bin2hex(random_bytes(32));
     $_SESSION['monzo_oauth'] = ['state' => $state, 'expires' => time() + 900, 'configuration' => cf_monzo_fingerprint($m)];

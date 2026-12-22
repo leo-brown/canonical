@@ -64,6 +64,10 @@ def sync_account(account, settings, token, authorised_at, status):
     end = now()
     recent = end - dt.timedelta(days=89)
     requested = dt.datetime.combine(dt.date.fromisoformat(settings['report_start']), dt.time(), tzinfo=ZoneInfo('Europe/London')).astimezone(dt.timezone.utc)
+    if account.get('created'):
+        opened = api.timestamp(account['created']).astimezone(ZoneInfo('Europe/London')).date()
+        opening = dt.datetime.combine(opened, dt.time(), tzinfo=ZoneInfo('Europe/London')).astimezone(dt.timezone.utc)
+        requested = max(requested, opening)
     if requested >= end:
         raise ValueError('The Monzo history start must be before today.')
     fresh = time.time() - authorised_at < 300

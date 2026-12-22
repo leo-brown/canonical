@@ -130,6 +130,13 @@ class ModuleApi(unittest.TestCase):
         self.assertNotIn('synthetic-monzo-secret',connect['url'])
         self.assertFalse((self.work/'data/refresh-request.json').exists())
         payload['revision']=result['revision']
+        valid_id=payload['monzo']['client_id']
+        payload['monzo']['client_id']='user_test'
+        self.assertEqual(self.request('settings',payload)[0],422)
+        payload['monzo']['client_id']=valid_id
+        payload['monzo']['client_secret']='eyJtest.access.token'
+        self.assertEqual(self.request('settings',payload)[0],422)
+        payload['monzo']['client_secret']='synthetic-monzo-secret'
         payload['modules']['xero']={'enabled':True}
         self.assertEqual(self.request('settings',payload)[0],422)
 
