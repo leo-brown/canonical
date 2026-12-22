@@ -216,8 +216,11 @@ def apply_saved_reconciliation():
                     candidate = raw_cache.get('coverage_since') or (raw_cache['ranges'][-1][0] if raw_cache.get('ranges') else None)
                     if candidate and api.timestamp(candidate).astimezone(ZoneInfo('Europe/London')).date().isoformat() == account['coverage_start']:
                         coverage = candidate
+                balance = {'balance': round(account.get('available_balance', account['balance']) * 100), 'currency': 'GBP'}
+                if account.get('balance_includes_pots'):
+                    balance['total_balance'] = round(account['balance'] * 100)
                 accounts.append({**meta, 'id': account['id'], 'name': account['name'],
-                                 'balance': {'balance': round(account['balance'] * 100), 'currency': 'GBP'},
+                                 'balance': balance,
                                  'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage},
                                  **({'source': 'statement'} if account.get('source') == 'statement' else {})})
                 for month in account['months']:
@@ -327,6 +330,9 @@ def run():
                     result, messages = future.result()
                     accounts.append(result)
                     warnings.extend(messages)
+            previously_consolidated = {account['id'] for account in read('actuals.json', {}).get('cash_accounts', []) if account.get('balance_includes_pots')}
+            if any(account['id'] in previously_consolidated and not actuals.includes_pots(account) for account in accounts):
+                raise ValueError('Monzo did not return the pot-inclusive balance. The previous cash snapshot has been retained; retry the sync.')
             stamp = api.utc_string(now())
             as_of = now().astimezone(ZoneInfo('Europe/London')).date().isoformat()
             snapshot, statement = actuals.build(accounts, as_of, stamp, settings.get('category_overrides'), warnings, reconciliation_state())

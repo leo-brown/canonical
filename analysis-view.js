@@ -12,7 +12,8 @@
       const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
       const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
       const preferenceKey = 'canonical.analysis.hidden-series.v1';
-      const spendingPreferenceKey = 'canonical.analysis.visible-spending.v1';
+      const spendingPreferenceKey = 'canonical.analysis.visible-spending.v2';
+      const eatingOutSeries = 'spend-category-monzo_3a_category_3a_eating_out';
       let hiddenSeries = new Set(), shownSpending = null;
       // Visibility belongs to this browser session, never to the saved financial plan.
       try {
@@ -20,6 +21,13 @@
         if (Array.isArray(saved)) hiddenSeries = new Set(saved.filter(id => canToggle(id) && !spendingId(id)));
         const spending = JSON.parse(sessionStorage.getItem(spendingPreferenceKey) || 'null');
         if (Array.isArray(spending)) shownSpending = new Set(spending.filter(spendingId));
+        else {
+          const previous = JSON.parse(sessionStorage.getItem('canonical.analysis.visible-spending.v1') || 'null');
+          if (Array.isArray(previous)) {
+            shownSpending = new Set([...previous.filter(spendingId), eatingOutSeries]);
+            sessionStorage.setItem(spendingPreferenceKey, JSON.stringify([...shownSpending]));
+          }
+        }
       } catch {}
       let analysisPlot = null,
         analysisHover = 0,
@@ -128,7 +136,7 @@
         controls.hidden = !personal;
         if (!personal) return { primary: [], groups: [], components: [] };
         if (shownSpending === null) {
-          shownSpending = new Set(['spend-without-property', 'spend-daily', 'spend-family']);
+          shownSpending = new Set(['spend-without-property', 'spend-daily', 'spend-family', eatingOutSeries]);
           hiddenSeries.add('expenditure');
           saveSeriesPreferences();
         }
@@ -156,7 +164,7 @@
           detail.append(heading);
           components.push(...lines);
         });
-        renderLegend($('analysis-spending-legend'), groups);
+        renderLegend($('analysis-spending-legend'), [...groups, ...components.filter(s => visible(s.id))]);
         const active = components.filter(s => visible(s.id)).length;
         $('analysis-spending-detail-label').textContent = 'Individual categories' + (active ? ` (${active} shown)` : '');
         return { primary, groups, components };
@@ -518,6 +526,7 @@
         const button = event.target.closest('[data-analysis-series]');
         if (!button || !canToggle(button.dataset.analysisSeries)) return;
         const id = button.dataset.analysisSeries;
+        const focusContainer = button.closest('#analysis-spending-breakdown, #analysis-spending-legend, #analysis-legend');
         if (spendingId(id)) {
           if (shownSpending.has(id)) shownSpending.delete(id);
           else shownSpending.add(id);
@@ -526,7 +535,8 @@
         saveSeriesPreferences();
         lastDraw = null;
         renderAnalysis();
-        event.currentTarget.querySelector('[data-analysis-series="' + id + '"]')?.focus({ preventScroll: true });
+        const next = focusContainer?.querySelector('[data-analysis-series="' + id + '"]') || $('analysis-spending-detail-label');
+        next.focus({ preventScroll: true });
       }
       $('analysis-legend').addEventListener('click', toggleSeries);
       $('analysis-spending-controls').addEventListener('click', toggleSeries);

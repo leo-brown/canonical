@@ -48,6 +48,8 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-reconcile-link { display:inline-block; margin:8px 0 0 14px; font-size:12px; font-weight:600; color:var(--ink); }
 @media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .spending-metrics article { padding:12px; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } }
 
+#retirement-assets > summary { cursor:pointer; font-size:16px; font-weight:600; }
+#retirement-assets-list { margin-top:12px; }
 .retirement-asset { display:grid; grid-template-columns:1fr auto; gap:12px; align-items:start; }
 .retirement-asset small { display:block; color:var(--muted); font-size:13px; }
 .retirement-asset-value { font-size:26px; font-variant-numeric:tabular-nums; }

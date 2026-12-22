@@ -28,7 +28,7 @@ def transaction_fields(entry, overrides):
     label = str(merchant.get('name') or counterparty.get('name') or entry.get('description') or 'Bank movement').strip()
     raw = normalise_category(entry.get('category') or merchant.get('category'))
     metadata = entry.get('metadata') or {}
-    pot = raw == 'pots' or bool(metadata.get('pot_id')) or str(entry.get('description', '')).startswith('pot_')
+    pot = raw == 'pots' or str(entry.get('description', '')).startswith('pot_') or (bool(metadata.get('pot_id')) and not merchant and not counterparty)
     category = 'pots' if pot else raw
     if not pot:
         for pattern, replacement in overrides.items():
@@ -112,6 +112,22 @@ def coverage_time(account):
     return dt.datetime.combine(dt.date.fromisoformat(cache['coverage_start']), dt.time(), tzinfo=LONDON)
 
 
+def account_balance(account):
+    """Use the provider's pot-inclusive total where supplied, in integer pennies."""
+    balance = account['balance']
+    available = balance.get('balance')
+    if balance.get('currency', 'GBP') != 'GBP' or type(available) is not int:
+        raise ValueError('Monzo did not return a GBP account balance.')
+    total = balance.get('total_balance')
+    if total is not None and (type(total) is not int or total < available):
+        raise ValueError('Monzo did not return a valid account balance including pots.')
+    return available if total is None else total
+
+
+def includes_pots(account):
+    return account.get('source') != 'statement' and account['balance'].get('total_balance') is not None
+
+
 def zero_before_opening(account, rows):
     # A fully covered account that reconstructs to zero did not exist before its opening date.
     if not account.get('created'):
@@ -120,7 +136,7 @@ def zero_before_opening(account, rows):
     opening_day = dt.datetime.combine(opened, dt.time(), tzinfo=LONDON)
     if coverage_time(account) > opening_day + dt.timedelta(seconds=1):
         return False
-    return account['balance']['balance'] - sum(row['_cents'] for row in rows) == 0
+    return account_balance(account) - sum(row['_cents'] for row in rows) == 0
 
 
 def build(accounts, as_of, imported_at, overrides=None, warnings=None, reconciliation=None):
@@ -138,6 +154,13 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         raise ValueError('Choose at least one Monzo account.')
     reconciliation = reconciliation or {}
     accounts, all_rows = include_statements(accounts, all_rows, reconciliation, str(as_of))
+    # A move between a current account and its own pot is internal to its
+    # consolidated cash balance. Retain the raw provider transactions in the
+    # import cache, and publish the consolidated statement without these legs.
+    consolidated = {account['id'] for account in accounts if includes_pots(account)}
+    all_rows = [row for row in all_rows if not (row['bank_id'] in consolidated and
+        (row.get('base_category', row['category']) == 'pots' or row['description'].startswith('pot_')))]
+
     catalog = categories(reconciliation)
     mortgages = reconciliation.get('mortgages') or {}
     as_of = str(as_of)
@@ -160,11 +183,15 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     zero_before = {}
     earliest = min(coverage_time(account) for account in accounts)
     for account in accounts:
-        balance = account['balance']
-        if balance.get('currency', 'GBP') != 'GBP' or type(balance.get('balance')) is not int:
-            raise ValueError('Monzo did not return a GBP account balance.')
-        bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True,
-                              **({k: account[k] for k in ('source', 'statement_as_of', 'statement_revision')} if account.get('source') == 'statement' else {})})
+        balance = account_balance(account)
+        bank = {'id': account['id'], 'name': account['name'], 'balance': balance / 100, 'current': True,
+                **({k: account[k] for k in ('source', 'statement_as_of', 'statement_revision')} if account.get('source') == 'statement' else {})}
+        if account['id'] in consolidated:
+            available = account['balance']['balance']
+            bank.update(balance_includes_pots=True, available_balance=available / 100, pots_balance=(balance - available) / 100)
+        elif account.get('source') != 'statement' and any(row['category'] == 'pots' for row in account_rows[account['id']]):
+            warnings.append(f"{account['name']}: pot balances were unavailable; the account uses its available balance.")
+        bank_accounts.append(bank)
         if account.get('statement_as_of') and account['statement_as_of'] < as_of:
             warnings.append(f"{account['name']} was last imported through {account['statement_as_of']}. Combined cash uses its last reported balance.")
         zero_before[account['id']] = zero_before_opening(account, account_rows[account['id']])
@@ -304,7 +331,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             month = row['date'][:7]
             amounts[month] += row['_cents']
             entries[month].append({key: value for key, value in row.items() if not key.startswith('_')})
-        position = account['balance']['balance']
+        position = account_balance(account)
         bank_months = {}
         for month in reversed(list(months_between(account['cache']['coverage_start'], account.get('statement_as_of', as_of)))):
             end = position
@@ -316,7 +343,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
                                 'coverage_start': account['cache']['coverage_start'],
                                 'coverage_since': coverage_time(account).astimezone(dt.timezone.utc).isoformat(),
                                 'zero_before_opening': zero_before[account['id']]})
-    closing_cash = sum(account['balance']['balance'] for account in accounts)
+    closing_cash = sum(account_balance(account) for account in accounts)
     cash_history = {}
     position = closing_cash
     for month in reversed(all_months):
@@ -335,7 +362,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         'warnings': list(dict.fromkeys(warnings)), 'control_difference': 0,
         'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION,
         'basis': 'GBP movements in selected Monzo and imported statement accounts. Identified paired bank transfers cancel in combined cash.' if reconciliation.get('statement_accounts') else 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
-        'history_basis': 'Reconstructed from the latest available bank account balances and imported transactions.',
+        'history_basis': 'Reconstructed from the latest available bank account balances and imported transactions.' + (' Monzo totals include the account’s own pots.' if consolidated else ''),
         'recurring_sales': {'complete': True, 'templates': [], 'invoices': []},
         'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
         'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,

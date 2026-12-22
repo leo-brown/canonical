@@ -339,6 +339,34 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(pot_line['suggestion']['frequency'], 'excluded')
         self.assertEqual(snapshot['cash_history']['2025-01']['opening'], 145)
 
+    def test_consolidated_pots_leave_only_external_account_movements(self):
+        import monzo_refresh as worker
+        deposit = {**tx('deposit', -2500, 'savings'), 'description': 'pot_example', 'metadata': {'pot_id': 'pot_example'}}
+        withdrawal = {**tx('withdrawal', 500, 'transfers'), 'description': 'pot_example', 'metadata': {'pot_id': 'pot_example'}}
+        purchase = {**tx('purchase', -800, 'groceries', 'Pot-funded groceries'), 'metadata': {'pot_id': 'pot_example'}}
+        joint = account('acc_joint', 'Joint', 6200, tx('salary', 10000, 'income'), tx('shop', -1000, 'groceries'), deposit, withdrawal, purchase)
+        joint['balance']['total_balance'] = 8200
+        snapshot, ledger = actuals.build([joint], '2025-01-20', '2025-01-20T12:00:00Z')
+        self.assertEqual(snapshot['cash'], 82)
+        self.assertEqual(snapshot['cash_history']['2025-01'], {'opening': 0, 'closing': 82, 'adjustment': 0})
+        self.assertTrue(snapshot['cash_accounts'][0]['balance_includes_pots'])
+        self.assertEqual(snapshot['cash_accounts'][0]['available_balance'], 62)
+        self.assertEqual(snapshot['cash_accounts'][0]['pots_balance'], 20)
+        self.assertEqual({row['source_id'] for row in ledger['accounts'][0]['rows']['2025-01']}, {'salary', 'shop', 'purchase'})
+        self.assertFalse(any(node.get('category') == 'pots' for node in snapshot['nodes']))
+        self.assertEqual(sum(node['history']['2025-01'] for node in snapshot['nodes'] if node.get('category') == 'groceries'), -18)
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state/'actuals.json').write_text(json.dumps(snapshot))
+            publish_ledger(state, ledger)
+            (state/'monzo-reconciliation.json').write_text(json.dumps({'revision':1}))
+            with patch.object(worker, 'STATE', state), patch.object(api, 'request', side_effect=AssertionError('Provider request during reconciliation')):
+                worker.apply_saved_reconciliation()
+            revised = json.loads((state/'actuals.json').read_text())
+            self.assertEqual(revised['cash_accounts'], snapshot['cash_accounts'])
+            self.assertEqual(revised['account_cash_history'], snapshot['account_cash_history'])
+            self.assertEqual(revised['reconciliation_revision'], 1)
+
     def test_explicit_account_selection_and_default_joint(self):
         joint = {'id': 'acc_joint', 'type': 'uk_retail_joint'}
         personal = {'id': 'acc_personal', 'type': 'uk_retail'}

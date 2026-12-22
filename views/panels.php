@@ -41,7 +41,6 @@ if (!defined('CASHFLOW_ROOT')) {
     are separate. Financing payments show monthly cash outflows for repayments, interest and fees, excluding
     drawdowns and director dividends. Select a numbered marker for its event details.</p
   ><details id="financing-status" class="financing-status"></details>
-  <section id="retirement-assets" class="spending-section" aria-label="Retirement assets" hidden><div class="spending-section-heading"><h3>Retirement assets</h3><span class="muted">Restricted pension value</span></div><div id="retirement-assets-list"></div></section>
 </section>
 <section id="strategy-panel" hidden aria-label="Funding strategy"><div class="toolbar"><div><h2>Strategy.</h2><p class="muted">Funding approaches, conversations and next steps.</p></div><div class="strategy-toolbar-actions"><button type="button" id="strategy-add-approach" disabled>Add approach</button><button type="button" id="strategy-add-category" disabled>Add category</button><button type="button" id="strategy-save" class="button button-dark" disabled>Save changes</button></div></div><p id="strategy-status" role="status"></p><div id="strategy-categories"></div></section>
 <section id="valuation-panel" hidden aria-label="Company valuation">
@@ -68,6 +67,7 @@ if (!defined('CASHFLOW_ROOT')) {
   <div class="spending-metrics" id="spending-metrics"></div>
   <section class="spending-section"><div class="spending-section-heading"><h3>Monthly outgoings</h3><div id="spending-legend" class="spending-legend"></div></div><div id="spending-months" class="spending-months"></div></section>
   <section class="spending-section"><div class="spending-section-heading"><h3>Spending by category</h3><span class="muted">Choose a month or chart bar, then expand a category to see payees.</span></div><div class="table-scroll" tabindex="0" aria-label="Calendar year spending comparison"><table class="spending-table"><thead id="spending-year-head"></thead><tbody id="spending-year-body"></tbody></table></div><p class="spending-note" id="spending-note"></p></section>
+  <details id="retirement-assets" class="spending-section" hidden><summary>Retirement assets</summary><div id="retirement-assets-list"></div></details>
 </section>
 <section id="forecast-panel" aria-label="Cashflow forecast"
   ><div class="forecast-export-toolbar"><p class="table-cash-basis"
