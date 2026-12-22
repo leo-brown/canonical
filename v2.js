@@ -1058,6 +1058,9 @@ const analysisView = CanonicalAnalysisView.create({
 });
 function renderAnalysis() {
   analysisView.render();
+  const assets = actuals.retirement_assets || [];
+  $('retirement-assets').hidden = !assets.length;
+  $('retirement-assets-list').innerHTML = assets.map(asset => `<article class="retirement-asset"><div><strong>${esc(asset.name)}</strong><small>${esc(asset.provider)} · valuation ${dateName(asset.as_of)}</small><small>Retirement access planning age ${esc(asset.access_age ?? 'not entered')}${asset.access_age ? '+' : ''}</small></div><strong class="retirement-asset-value">${precise.format(asset.value)}</strong><dl><div><dt>Net contributions</dt><dd>${precise.format(asset.contributions || 0)}</dd></div><div><dt>Returns after fees</dt><dd>${precise.format(asset.returns || 0)}</dd></div><div><dt>Monthly contribution</dt><dd>${precise.format(asset.monthly_contribution || 0)}</dd></div></dl><details data-transient><summary>Recorded pension contributions and credits</summary><div class="table-scroll"><table class="spending-table"><thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead><tbody>${(asset.history || []).map(row => `<tr><th>${dateName(row.date)}</th><td>${esc(row.description)}</td><td>${precise.format(row.amount)}</td></tr>`).join('')}</tbody></table></div></details><p class="spending-note">Restricted retirement assets are tracked separately from available cash and monthly outgoings.</p></article>`).join('');
 }
 let xeroSyncJob = null,
   plexusSyncJob = null;

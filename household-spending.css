@@ -37,3 +37,10 @@
 .spending-payees div { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:3px 0; }
 .spending-payees b { white-space:nowrap; font-weight:600; }
 @media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .spending-metrics article { padding:12px; } .spending-heading { align-items:center; } .spending-section { padding:10px; } .spending-months { gap:7px; } }
+
+.retirement-asset { display:grid; grid-template-columns:1fr auto; gap:12px; align-items:start; }
+.retirement-asset small { display:block; color:var(--muted); font-size:13px; }
+.retirement-asset-value { font-size:26px; font-variant-numeric:tabular-nums; }
+.retirement-asset dl { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; }
+.retirement-asset dt { font-size:13px; color:var(--muted); } .retirement-asset dd { margin:0; font-weight:600; }
+.retirement-asset details,.retirement-asset p { grid-column:1/-1; margin:0; }

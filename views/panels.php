@@ -35,8 +35,9 @@ if (!defined('CASHFLOW_ROOT')) {
     >Revenue is cash received including VAT. Closing cash covers all managed cash accounts, matching the default Ledger view. Closing cash and total loans are month-end balances; credit cards
     are separate. Financing payments show monthly cash outflows for repayments, interest and fees, excluding
     drawdowns and director dividends. Select a numbered marker for its event details.</p
-  ><details id="financing-status" class="financing-status"></details
-></section>
+  ><details id="financing-status" class="financing-status"></details>
+  <section id="retirement-assets" class="spending-section" aria-label="Retirement assets" hidden><div class="spending-section-heading"><h3>Retirement assets</h3><span class="muted">Restricted pension value</span></div><div id="retirement-assets-list"></div></section>
+</section>
 <section id="strategy-panel" hidden aria-label="Funding strategy"><div class="toolbar"><div><h2>Strategy.</h2><p class="muted">Funding approaches, conversations and next steps.</p></div><div class="strategy-toolbar-actions"><button type="button" id="strategy-add-approach" disabled>Add approach</button><button type="button" id="strategy-add-category" disabled>Add category</button><button type="button" id="strategy-save" class="button button-dark" disabled>Save changes</button></div></div><p id="strategy-status" role="status"></p><div id="strategy-categories"></div></section>
 <section id="valuation-panel" hidden aria-label="Company valuation">
  <div class="valuation-heading"><h2>Valuation.</h2><p class="muted">Projected enterprise value from the earnings of the business.</p></div>

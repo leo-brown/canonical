@@ -79,6 +79,15 @@ class MonzoActuals(unittest.TestCase):
         self.assertTrue(line['suggestion']['loan']['open_ended'])
         self.assertEqual(line['cash_events'][0]['amount'],-178.67)
 
+    def test_retirement_asset_is_excluded_from_available_cash(self):
+        bank = account('acc_a', 'Personal', 10000)
+        state = {'retirement_assets': {'pension': {'name': 'Example pension', 'provider': 'Example investor', 'value': 100000, 'as_of': '2025-01-20', 'history': []}}}
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        self.assertEqual(snapshot['cash'], 100)
+        self.assertEqual(len(snapshot['cash_accounts']), 1)
+        self.assertEqual(len(ledger['accounts']), 1)
+        self.assertEqual(snapshot['retirement_assets'][0]['value'], 100000)
+
     def test_household_policy_suppresses_variable_merchants_and_keeps_fixed_payees(self):
         bank = account('acc_a', 'Personal', 50000, tx('a', -1000, 'shopping', 'Example shop'), tx('b', -2000, 'bills', 'Example bill'))
         snapshot, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation={

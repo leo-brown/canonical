@@ -309,4 +309,13 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     }
     ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts, 'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION}
     snapshot['account_cash_history'] = account_cash_history(ledger, common_start)
+    # Restricted assets are statement evidence only. They never enter the cash accounts,
+    # transaction ledger, combined balances or household cash forecast.
+    assets = []
+    for key, asset in (reconciliation.get('retirement_assets') or {}).items():
+        entry = {field: asset[field] for field in ('name', 'provider', 'value', 'as_of', 'contributions', 'returns', 'fees', 'opened', 'monthly_contribution', 'access_age', 'history') if field in asset}
+        entry['id'] = key
+        assets.append(entry)
+    if assets:
+        snapshot['retirement_assets'] = assets
     return snapshot, ledger
