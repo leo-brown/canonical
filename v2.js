@@ -90,6 +90,7 @@ function readView() {
 }
 const savedView = readView();
 const modellingTabs = new Set(['bills', 'recurring', 'models', 'director', 'costs', 'review']);
+const workspaceTabs = ['analysis', 'valuation', 'strategy', 'forecast', 'ledger', 'reconcile', 'spending', ...modellingTabs, 'loans'];
 let modellingOpen =
   typeof savedView?.modellingOpen === 'boolean'
     ? savedView.modellingOpen
@@ -746,12 +747,17 @@ function updateModellingNavigation() {
   $('modelling-toggle').setAttribute('aria-expanded', String(modellingOpen));
   $('modelling-toggle').classList.toggle('is-current', modellingTabs.has(activeTab));
 }
+function availableTab(tab) {
+  if (!workspaceTabs.includes(tab)) return 'analysis';
+  const target = document.querySelector('[data-tab="' + tab + '"]');
+  if (!target || (target.dataset.module && !providerModules[target.dataset.module]?.active)) return 'analysis';
+  if (tab === 'reconcile' && !providerModules.monzo?.enabled) return 'analysis';
+  if (tab === 'spending' && actuals?.provider !== 'monzo') return 'analysis';
+  return tab;
+}
 // Tab changes draw only a missing panel; navigation never recalculates money.
 function switchTab(tab, bringIntoView = false) {
-  const target = document.querySelector('[data-tab="' + tab + '"]');
-  if (target?.dataset.module && !providerModules[target.dataset.module]?.active) tab = 'analysis';
-  if (tab === 'reconcile' && !providerModules.monzo?.enabled) tab = 'analysis';
-  if (tab === 'spending' && (!target || actuals?.provider !== 'monzo')) tab = 'analysis';
+  tab = availableTab(tab);
   if (!$('forecast-panel').hidden)
     forecastPosition = {
       left: $('forecast-scroll').scrollLeft,
@@ -765,22 +771,7 @@ function switchTab(tab, bringIntoView = false) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
-  for (const name of [
-    'analysis',
-    'valuation',
-    'strategy',
-    'forecast',
-    'ledger',
-    'reconcile',
-    'spending',
-    'bills',
-    'recurring',
-    'models',
-    'director',
-    'costs',
-    'review',
-    'loans',
-  ])
+  for (const name of workspaceTabs)
     $(name + '-panel').hidden = name !== tab;
   $('cashflow-view-controls').hidden = !['analysis', 'forecast', 'ledger', 'models', 'director'].includes(
     tab,
@@ -1422,30 +1413,12 @@ if (!checksView && $('run-checks'))
       if (Number.isInteger(savedView.recurringLimit))
         recurringLimit = Math.max(60, Math.min(10000, savedView.recurringLimit));
     } else if (actuals.sales_basis) expanded.add('sales');
-    activeTab = [
-      'analysis',
-      'valuation',
-      'strategy',
-      'forecast',
-      'ledger',
-      'reconcile',
-      'spending',
-      'bills',
-      'recurring',
-      'models',
-      'director',
-      'costs',
-      'review',
-      'loans',
-    ].includes(savedView?.tab)
-      ? savedView.tab
-      : 'analysis';
+    const requestedTab = requestedView.get('view');
+    const hasRequestedTab = workspaceTabs.includes(requestedTab);
+    activeTab = availableTab(hasRequestedTab ? requestedTab : savedView?.tab);
     if (actuals.loans?.some(loan => loan.mortgage) && activeLoanTab === 'offers') activeLoanTab = 'existing';
-    if (requestedView.get('view') === 'loans') { activeTab = 'loans'; activeLoanTab = 'existing'; }
-    if (requestedView.get('view') === 'reconcile' && providerModules.monzo?.enabled) activeTab = 'reconcile';
-    if (requestedView.get('view') === 'spending' && actuals.provider === 'monzo' && providerModules.household?.active) activeTab = 'spending';
-    if (activeTab === 'reconcile' && !providerModules.monzo?.enabled) activeTab = 'analysis';
-    if (activeTab === 'spending' && (actuals.provider !== 'monzo' || !providerModules.household?.active)) activeTab = 'analysis';
+    if (requestedTab === 'loans') activeLoanTab = 'existing';
+    if (hasRequestedTab) modellingOpen = modellingTabs.has(activeTab);
     render();
     switchTab(activeTab);
     if (savedView?.scroll) {
