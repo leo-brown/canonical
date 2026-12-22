@@ -1,10 +1,11 @@
 """Apply private transaction decisions and learned payee rules to normalized Monzo rows."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 2
+RECONCILIATION_VERSION = 3
 
 
 def canonical_category(category):
@@ -31,18 +32,32 @@ def payee_keys(row):
     return key, account_key
 
 
+
+def counterparty_account_key(bank_id, amount, counterparty):
+    """Match exact bank details, direction and destination without publishing the details."""
+    number = re.sub(r'[^0-9]', '', str(counterparty.get('account_number') or ''))
+    sort_code = re.sub(r'[^0-9]', '', str(counterparty.get('sort_code') or ''))
+    if len(number) != 8 or len(sort_code) != 6:
+        return None
+    direction = 'in' if amount > 0 else 'out'
+    return hashlib.sha256(f'{bank_id}\0{direction}\0{sort_code}\0{number}'.encode()).hexdigest()
+
+
 def classify(row, state, catalog):
     base = canonical_category(row.get('base_category', row['category']))
     row['base_category'] = base
     payee, account_payee = payee_keys(row)
     row['reconciliation_payee'] = payee
     row['reconciliation_account_payee'] = account_payee
-    if row['internal_transfer'] or base == 'pots':
-        category = 'transfers' if row['internal_transfer'] else 'pots'
+    row.pop('reconciliation_source_label', None)
+    row.pop('reconciliation_rule_kind', None)
+    if row['internal_transfer'] or row.get('managed_transfer') or base == 'pots':
+        category = 'transfers' if row['internal_transfer'] or row.get('managed_transfer') else 'pots'
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='other', transfer=True, reconciliation_status='automatic')
         return
     decisions = state.get('transactions') or {}
-    rule = (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
+    bank_rule = (state.get('counterparty_rules') or {}).get(row.get('reconciliation_counterparty'), {})
+    rule = bank_rule.get('category') or (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
     if not rule:
         rule = next((category for pattern, category in (state.get('merchant_patterns') or {}).items() if pattern.casefold() in row['description'].casefold()), None)
     decision = decisions.get(row['id'])
@@ -54,6 +69,11 @@ def classify(row, state, catalog):
     if category.startswith('salary:') and row['amount'] <= 0:
         category = base
         decision = rule = None
+    if bank_rule.get('category') and category == canonical_category(bank_rule['category']):
+        if bank_rule.get('label'):
+            row['reconciliation_source_label'] = bank_rule['label']
+        if not decision:
+            row['reconciliation_rule_kind'] = 'bank_account'
     root = category_info(category, catalog)['root']
     row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=rule or base, _root=root, transfer=root == 'other',
                reconciliation_status='confirmed' if decision else 'rule' if rule else 'pending')

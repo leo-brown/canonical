@@ -69,6 +69,57 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_exact_source_bank_rule_and_known_unpaired_transfer(self):
+        from integrations.monzo.reconciliation import counterparty_account_key
+        source = {'name':'Same Payer','account_number':'12345678','sort_code':'12-34-56'}
+        other = {'name':'Same Payer','account_number':'87654321','sort_code':'12-34-56'}
+        personal = account('acc_personal','Personal',10000,
+                           {**tx('a',20000,'transfers','Same Payer'),'counterparty':source},
+                           {**tx('b',10000,'general','Same Payer'),'counterparty':source},
+                           {**tx('c',5000,'transfers','Same Payer'),'counterparty':other},
+                           {**tx('d',-8000,'general','Joint'),'counterparty':{'account_id':'acc_joint'}})
+        joint = account('acc_joint','Joint',20000)
+        key = counterparty_account_key(personal['id'], 20000, source)
+        state = {'revision':1,'counterparty_rules':{key:{'category':'income','label':'Example bank income'}}}
+        original, _ = actuals.build([personal,joint], '2025-01-20','2025-01-20T12:00:00Z')
+        snapshot, ledger = actuals.build([personal,joint], '2025-01-20','2025-01-20T12:00:00Z',reconciliation=state)
+        rows = {r['source_id']:r for r in ledger['accounts'][0]['rows']['2025-01']}
+        self.assertEqual(rows['a']['category'],'income')
+        self.assertEqual(rows['b']['category'],'income')
+        self.assertEqual(rows['c']['category'],'transfers')
+        self.assertEqual(rows['d']['category'],'transfers')
+        self.assertTrue(rows['d']['managed_transfer'])
+        self.assertFalse(rows['d']['internal_transfer'])
+        self.assertEqual(rows['d']['reconciliation_status'],'automatic')
+        self.assertEqual(rows['a']['reconciliation_rule_kind'],'bank_account')
+        self.assertNotIn('12345678',json.dumps(ledger))
+        lines=[n for n in snapshot['nodes'] if n.get('label')=='Example bank income']
+        self.assertEqual(len(lines),1)
+        self.assertEqual(lines[0]['history']['2025-01'],300)
+        self.assertEqual(snapshot['cash_history'],original['cash_history'])
+
+    def test_cached_reconciliation_recovers_exact_counterparty_key(self):
+        import monzo_refresh as worker
+        from integrations.monzo.reconciliation import counterparty_account_key
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            counterparty={'name':'Same Payer','account_number':'12345678','sort_code':'123456'}
+            raw={**tx('receipt',10000,'transfers','Same Payer'),'counterparty':counterparty}
+            bank=account('acc_personal','Personal',10000,raw)
+            snapshot, ledger=actuals.build([bank],'2025-01-20','2025-01-20T12:00:00Z')
+            for row in ledger['accounts'][0]['rows']['2025-01']:row.pop('reconciliation_counterparty',None)
+            publish_ledger(path,ledger)
+            (path/'actuals.json').write_text(json.dumps(snapshot))
+            (path/worker.account_cache_path(bank['id'])).write_text(json.dumps(bank['cache']))
+            key=counterparty_account_key(bank['id'],raw['amount'],counterparty)
+            (path/'monzo-reconciliation.json').write_text(json.dumps({'revision':1,'counterparty_rules':{key:{'category':'income'}}}))
+            with patch.object(worker,'STATE',path), patch.object(api,'request',side_effect=AssertionError('No provider request')):
+                worker.apply_saved_reconciliation()
+            updated=json.loads((path/'actuals.json').read_text())
+            self.assertEqual(updated['reconciliation_revision'],1)
+            self.assertEqual(updated['cash_history'],snapshot['cash_history'])
+            self.assertTrue(any(n.get('category')=='income' for n in updated['nodes']))
+
     def test_category_aliases_and_project_movements_preserve_cash(self):
         bank = account('acc_main','Main',10000,tx('a',-1000,'personal_care','Care'),tx('b',-2000,'self_care','Care'),
                        tx('c',-3000,'finances','Finance'),tx('d',-4000,'financing','Finance'),

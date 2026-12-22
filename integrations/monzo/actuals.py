@@ -10,7 +10,7 @@ from ledger import account_cash_history
 from .api import timestamp
 
 LONDON = ZoneInfo('Europe/London')
-from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, classify
+from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, classify, counterparty_account_key
 
 CATEGORY_ROOT = {key: value['root'] for key, value in CATALOG.items()}
 
@@ -71,6 +71,7 @@ def normalise_entries(account, cache, overrides, as_of):
             'invoice_id': None, 'invoice_type': None, 'planned_date': None,
             'transfer': root == 'other', 'internal_transfer': False, 'transfer_id': transfer_id,
             '_counterparty_id': counterparty.get('account_id'),
+            'reconciliation_counterparty': counterparty_account_key(account['id'], entry['amount'], counterparty),
             'reconciled': bool(entry.get('settled')) if entry.get('settled') is not None else None,
         })
     return rows
@@ -122,6 +123,9 @@ def zero_before_opening(account, rows):
 def build(accounts, as_of, imported_at, overrides=None, warnings=None, reconciliation=None):
     rows = [row for account in accounts for row in normalise_entries(account, account['cache'], overrides or {}, str(as_of))]
     identify_transfers(rows)
+    selected = {account['id'] for account in accounts}
+    for row in rows:
+        row['managed_transfer'] = row['_counterparty_id'] in selected and row['_counterparty_id'] != row['bank_id']
     return assemble(accounts, rows, as_of, imported_at, warnings, reconciliation)
 
 
@@ -200,6 +204,9 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         if salary_source:
             line_id = 'monzo:salary:' + ident(row['bank_id'], category)
             label = category_info(category, catalog)['label'].replace('Salary — ', '', 1)
+        elif row.get('reconciliation_source_label'):
+            line_id = 'monzo:source:' + ident(row['bank_id'], row['reconciliation_counterparty'], category)
+            label = row['reconciliation_source_label']
         lines.setdefault(line_id, {
             'id': line_id, 'parent': group_id, 'label': label, 'kind': 'line',
             'monzo_category': row['monzo_category'], 'category': category, 'bank_id': row['bank_id'],

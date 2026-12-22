@@ -206,12 +206,14 @@ def apply_saved_reconciliation():
             generation = STATE / 'ledger-cache' / index['generation']
             accounts = []
             rows = []
+            selected_ids = {account['id'] for account in index['accounts']}
             for account in index['accounts']:
+                raw_cache = read(account_cache_path(account['id']), {})
+                raw_transactions = raw_cache.get('transactions', {})
                 meta = discovered.get(account['id'], {})
                 coverage = account.get('coverage_since')
                 if not coverage:
-                    cache = read(account_cache_path(account['id']), {})
-                    candidate = cache.get('coverage_since') or (cache['ranges'][-1][0] if cache.get('ranges') else None)
+                    candidate = raw_cache.get('coverage_since') or (raw_cache['ranges'][-1][0] if raw_cache.get('ranges') else None)
                     if candidate and api.timestamp(candidate).astimezone(ZoneInfo('Europe/London')).date().isoformat() == account['coverage_start']:
                         coverage = candidate
                 accounts.append({**meta, 'id': account['id'], 'name': account['name'],
@@ -223,6 +225,11 @@ def apply_saved_reconciliation():
                         continue
                     for row in json.loads(path.read_text()):
                         row['_cents'] = round(row['amount'] * 100)
+                        raw = raw_transactions.get(row['source_id'])
+                        if raw and raw.get('amount') == row['_cents'] and api.timestamp(raw['created']) == api.timestamp(row['created']):
+                            counterparty = raw.get('counterparty') or {}
+                            row['reconciliation_counterparty'] = actuals.counterparty_account_key(account['id'], raw['amount'], counterparty)
+                            row['managed_transfer'] = counterparty.get('account_id') in selected_ids and counterparty.get('account_id') != account['id']
                         rows.append(row)
             updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state, combined_from=snapshot.get('monzo_history_from'))
             if updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']:

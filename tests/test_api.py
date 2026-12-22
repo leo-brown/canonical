@@ -188,6 +188,20 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(self.request('monzo-reconciliation',{'action':'add_category','revision':3,'name':'Self care','root':'cogs'})[0],422)
         _, page=self.request('monzo-reconciliation',{'action':'list','month':'2026-01','status':'all'})
         self.assertEqual(page['count'],0)
+        # A precise bank-account rule takes precedence over a broader payer-name rule.
+        # Exercise it through the same API using a synthetic account identity.
+        index=json.loads((self.work/'data/ledger-index.json').read_text())
+        account=index['accounts'][0]
+        month_path=self.work/'data/ledger-cache'/index['generation']/(account['key']+'--2025-01.json')
+        current_rows=json.loads(month_path.read_text())
+        for row in current_rows:
+            if row['id']=='market':row['reconciliation_counterparty']='exact-bank-key'
+        month_path.write_text(json.dumps(current_rows))
+        status,result=self.request('monzo-reconciliation',{'action':'save','revision':3,'changes':[{'id':'market','category':'shopping','remember':True,'remember_scope':'counterparty'}]})
+        self.assertEqual(status,200,result)
+        _,page=self.request('monzo-reconciliation',{'action':'list','status':'all'})
+        self.assertEqual({row['id']:row['category'] for row in page['rows']},{'receipt':salary,'market':'shopping','market2':'groceries'})
+        self.assertEqual(next(row for row in page['rows'] if row['id']=='market')['rule_kind'],'bank_account')
 
 
     def test_monzo_settings_reports_opening_date_and_precise_coverage(self):
