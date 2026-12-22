@@ -13,7 +13,7 @@ $base = htmlspecialchars(cf_base_path(), ENT_QUOTES, 'UTF-8');
     <label class="reconcile-search">Search<input id="reconcile-search" type="search" placeholder="Payee, reference or category" maxlength="100"></label><button type="submit" class="button button-dark">Search</button>
   </form>
   <div class="reconcile-summary" id="reconcile-summary" aria-live="polite"></div>
-  <section id="reconcile-projects" class="reconcile-projects" hidden><h2>Projects</h2><div id="reconcile-project-cards"></div></section>
+  <section id="reconcile-projects" class="reconcile-projects" hidden><h2>Projects</h2><div id="reconcile-project-cards"></div><div id="reconcile-external" class="reconcile-external" hidden></div></section>
   <div class="reconcile-actions"><div><strong id="reconcile-count">Loading transactions…</strong><small id="reconcile-save-status"></small></div><button id="reconcile-confirm-page" type="button" class="button button-dark" disabled>Confirm shown suggestions</button></div>
   <div class="table-scroll reconcile-scroll" tabindex="0" aria-label="Monzo transactions for reconciliation"><table class="reconcile-table"><thead><tr><th>Date / Account</th><th>Transaction</th><th>Amount</th><th>Reconcile as</th><th>Action</th></tr></thead><tbody id="reconcile-rows"></tbody></table></div>
   <div class="reconcile-pagination"><button type="button" id="reconcile-prev" disabled>Previous</button><span id="reconcile-page"></span><button type="button" id="reconcile-next" disabled>Next</button></div>

@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 4
+RECONCILIATION_VERSION = 6
 
 
 def canonical_category(category):
@@ -15,7 +15,7 @@ def canonical_category(category):
 def categories(state):
     result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
-    result.update({f'mortgage:{key}': {'label': f'Mortgage — {mortgage["name"]}', 'root': 'financing'}
+    result.update({f'mortgage:{key}': {'label': f'{"Loan" if mortgage.get("kind") == "family_loan" else "Mortgage"} — {mortgage["name"]}', 'root': 'financing'}
                    for key, mortgage in (state.get('mortgages') or {}).items()})
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}
                    for key, name in (state.get('salary_sources') or {}).items()})

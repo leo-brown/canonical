@@ -29,7 +29,7 @@
       if (month) count = Math.max(count, monthIndex(month) - monthIndex(current) + 2);
     };
     for (const r of model.resolved.values()) {
-      if (r.frequency === 'loan' && r.loan) include(R.monthAdd(r.anchor || snapshot.as_of, r.loan.term));
+      if (r.frequency === 'loan' && r.loan && !r.loan.open_ended) include(R.monthAdd(r.anchor || snapshot.as_of, r.loan.term));
       if (r.end) include(r.end);
     }
     for (const m of model.financingModels || [])

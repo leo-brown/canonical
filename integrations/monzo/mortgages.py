@@ -67,29 +67,35 @@ def mortgage_record(key, mortgage, rows, as_of):
     # The entered balance is the authoritative starting point. Later recorded
     # instalments estimate equity growth; update the statement balance when verified.
     balance = cents(mortgage['balance'])
+    interest_only = mortgage.get('repayment_style') == 'interest_only'
+    open_ended = bool(mortgage.get('open_ended'))
+    funding_account = mortgage.get('funding_account', bool(mortgage.get('match_payee')))
     after = defaultdict(list)
     for row in rows:
         if mortgage['balance_as_of'] < row['date'] <= as_of and row['amount'] < 0:
             after[row['date'][:7]].append(row)
-    initial_term = remaining_term(mortgage['balance'], mortgage['rate'], mortgage['payment'])
+    initial_term = 600 if open_ended else remaining_term(mortgage['balance'], mortgage['rate'], mortgage['payment'])
     for elapsed, month in enumerate(sorted(after)):
         items = after[month]
         paid = sum(cents(-r['amount']) for r in items)
         rate = annual_rate_on(mortgage, max(r['date'] for r in items))
-        if mortgage.get('match_payee'):
+        if funding_account:
             target = mortgage['payment'] if rate == mortgage['rate'] else amortising_payment(balance / 100, rate, max(1, initial_term - elapsed))
             paid = min(paid, cents(target))
         interest = cents(balance / 100 * rate / 1200)
-        balance = max(0, balance - paid + interest)
+        if not interest_only:
+            balance = max(0, balance - paid + interest)
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
-    term = max(1, initial_term - len(after))
+    term = 600 if open_ended else max(1, initial_term - len(after))
     planned_payment = mortgage['payment'] if rate == mortgage['rate'] else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']
-    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day')}
-    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=bool(mortgage.get('match_payee')), balance_estimated=bool(after), remaining_term=term)
+    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional')}
+    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=bool(after) and not interest_only, remaining_term=None if open_ended else term)
     loan = {'name': mortgage['name'], 'line_id': 'monzo:mortgage:' + key, 'balance': current, 'mortgage': safe}
     terms = {'balance': current, 'rate': rate, 'term': term, 'payment': planned_payment, 'funding_extra': funding_extra}
+    if interest_only:
+        terms.update(repayment_style='interest_only', open_ended=open_ended)
     if mortgage.get('rate_until') and mortgage.get('follow_on_rate') is not None and as_of <= mortgage['rate_until']:
         terms.update(rate_until=mortgage['rate_until'], follow_on_rate=mortgage['follow_on_rate'])
     suggestion = {'frequency':'loan', 'base':planned_payment + funding_extra, 'sign':-1, 'growth':0, 'anchor':next_payment(as_of,mortgage['payment_day']), 'loan':terms, 'confidence':'Entered mortgage terms; estimated repayment and remaining term'}

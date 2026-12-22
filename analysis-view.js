@@ -145,7 +145,7 @@
           {
             id: 'payments',
             label: 'Financing payments',
-            values: CanonicalAnalysis.financingPayments(model).values,
+            values: CanonicalAccountBalances.combined(actuals, model, CanonicalAnalysis.financingPayments(model).values),
           },
           { id: 'financing', label: 'Total loans', values: debt.values },
         ];

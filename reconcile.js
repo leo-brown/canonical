@@ -90,9 +90,15 @@ function render(data) {
   for(const [key,project] of Object.entries(data.projects || {})) {
     const card=element('button',undefined,'reconcile-project-card');card.type='button';
     card.append(element('strong',project.label),element('span','Received '+money.format(project.in)),element('span','Paid '+money.format(project.out)),element('b','Net '+money.format(project.in-project.out)));
+    if(project.external) {card.append(element('span','Includes '+money.format(project.external)+' paid directly by contributors'+(project.external_items?.some(item=>item.provisional)?' (provisional)':'')));}
     card.onclick=()=>{desiredCategory=key;filter.value=key;$('reconcile-direction').value='all';$('reconcile-status').value='all';$('reconcile-search').value='';offset=0;load();};projectCards.append(card);
   }
   $('reconcile-projects').hidden=!projectCards.children.length;
+  const external=$('reconcile-external');external.replaceChildren();
+  if(desiredCategory && data.projects?.[desiredCategory]?.external_items?.length) {
+    external.hidden=false;external.append(element('strong','Direct payments reported by contributors'));
+    for(const item of data.projects[desiredCategory].external_items) external.append(element('p',dates.format(new Date(item.date+'T00:00:00Z'))+' · '+item.description+' · '+money.format(item.amount)+(item.provisional?' · provisional':'')));
+  } else external.hidden=true;
   const summary=$('reconcile-summary');summary.replaceChildren();
   for(const [label,key] of [['To review','pending'],['Reconciled','reviewed'],['Automatic matches','automatic']]) {
     const item=element('article');item.append(element('span',label),element('strong',data.counts[key].toLocaleString('en-GB')));summary.append(item);

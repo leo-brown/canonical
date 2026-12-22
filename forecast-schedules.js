@@ -188,7 +188,7 @@
       const payment =
           unpaid
             ? Math.min(unpaid.remaining, balance + interest)
-            : i === loan.term - 1
+            : i === loan.term - 1 && !loan.open_ended
               ? balance + interest
               : paysInterestOnly
                 ? interest

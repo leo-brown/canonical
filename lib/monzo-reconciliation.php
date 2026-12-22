@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'counterparty_rules' => [], 'mortgages' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -23,7 +23,7 @@ function cf_reconciliation_catalog(array $state): array
 {
     $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
-    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => 'Mortgage — ' . $mortgage['name'], 'root' => 'financing'];
+    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => (($mortgage['kind'] ?? '') === 'family_loan' ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing'];
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
     return $catalog;
 }
@@ -152,7 +152,17 @@ function cf_reconciliation_list(array $input): array
         }
         $count++;
     }
-    foreach ($projects as &$project) { $project['in'] /= 100; $project['out'] /= 100; }
+    if ($bank === 'all') foreach ($state['external_project_payments'] as $entry) {
+        $key = $entry['category'] ?? '';
+        if (empty($catalog[$key]['project']) || ($month !== '' && substr($entry['date'],0,7) !== $month)) continue;
+        if (!isset($projects[$key])) $projects[$key] = ['label' => $catalog[$key]['label'], 'in' => 0, 'out' => 0, 'count' => 0];
+        $amount = (int) round($entry['amount'] * 100);
+        $projects[$key]['in'] += $amount;
+        $projects[$key]['out'] += $amount;
+        $projects[$key]['external'] = ($projects[$key]['external'] ?? 0) + $amount;
+        $projects[$key]['external_items'][] = ['date' => $entry['date'], 'amount' => $entry['amount'], 'description' => $entry['description'], 'provisional' => !empty($entry['provisional'])];
+    }
+    foreach ($projects as &$project) { $project['in'] /= 100; $project['out'] /= 100; if (isset($project['external'])) $project['external'] /= 100; }
     unset($project);
     $snapshot = cf_read('actuals.json', []);
     $worker = cf_read('monzo-reconciliation-status.json', []);
@@ -177,7 +187,7 @@ function cf_reconciliation_save(array $input): array
             $fields = ['balance','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','payment_day','property_value','principal','settled','early_repayment_charge'];
             if (array_diff(array_keys($terms), $fields) || array_diff($fields, array_keys($terms))) cf_json(['error' => 'Enter the mortgage terms.'], 422);
             foreach (['balance','payment','cash_payment','principal','settled'] as $field) if (!cf_number($terms[$field], 0, 1e9)) cf_json(['error' => 'Enter valid mortgage amounts.'], 422);
-            foreach (['rate','early_repayment_charge'] as $field) if (!cf_number($terms[$field], 0, 100)) cf_json(['error' => 'Enter valid annual and repayment charge rates.'], 422);
+            if (!cf_number($terms['rate'], 0, 100) || ($terms['early_repayment_charge'] !== null && !cf_number($terms['early_repayment_charge'], 0, 100))) cf_json(['error' => 'Enter valid annual and repayment charge rates.'], 422);
             if (($terms['property_value'] !== null && !cf_number($terms['property_value'], 0, 1e9)) ||
                 ($terms['follow_on_rate'] !== null && !cf_number($terms['follow_on_rate'], 0, 100)) ||
                 !cf_date($terms['balance_as_of']) || ($terms['rate_until'] !== '' && !cf_date($terms['rate_until'])) ||

@@ -69,6 +69,16 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_open_ended_family_loan_keeps_principal_and_financing_history(self):
+        bank = account('acc_joint','Joint',100000,tx('interest',-17867,'financing','Example Family Fund'))
+        terms={'name':'Family Fund','kind':'family_loan','lender':'Family','balance':160000,'principal':160000,'settled':0,'balance_as_of':'2025-01-01','rate':1.34,'payment':178.67,'cash_payment':178.67,'payment_day':17,'match_payee':'Example Family Fund','funding_account':False,'repayment_style':'interest_only','open_ended':True}
+        snapshot,ledger=actuals.build([bank],'2025-01-20','2025-01-20T12:00:00Z',reconciliation={'mortgages':{'family':terms}})
+        loan=snapshot['loans'][0];self.assertEqual(loan['balance'],160000)
+        line=next(n for n in snapshot['nodes'] if n['id']==loan['line_id'])
+        self.assertEqual(line['parent'],'monzo:category:financing')
+        self.assertTrue(line['suggestion']['loan']['open_ended'])
+        self.assertEqual(line['cash_events'][0]['amount'],-178.67)
+
     def test_mortgages_match_payments_without_duplicate_cash_and_retain_terms(self):
         a = {**tx('mortgage',-140000,'cash','Example lender'),'notes':'MTG 12345678'}
         b = tx('funding',-205000,'transfers','Example funding account')

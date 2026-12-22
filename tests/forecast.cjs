@@ -32,3 +32,10 @@ assert.equal(mortgageSchedule.values[0],-205000);
 assert.equal(mortgageSchedule.schedule[3].rate,8.24);
 assert.ok(mortgageSchedule.schedule[3].payment>2028);
 assert.equal(Math.round((mortgageSchedule.schedule[3].cash_payment-mortgageSchedule.schedule[3].payment)*100),2200);
+
+const openEnded=R.loanSchedule({frequency:'loan',anchor:'2027-01-17',loan:{balance:160000,rate:1.34,term:2,payment:178.67,repayment_style:'interest_only',open_ended:true}},['2027-01','2027-02'],'2026-12-22',{});
+assert.deepEqual(openEnded.values,[-17867,-17867]);
+assert.equal(openEnded.schedule[1].balance,160000);
+const Analysis=require('../analysis.js');
+const financingHistory={months:['2025-01','2025-02'],map:new Map([['financing',{id:'financing',kind:'group'}],['payment',{id:'payment',parent:'financing',kind:'line',cash_events:[{date:'2025-01-01',amount:-100},{date:'2025-02-01',amount:-150}]}]]),actualValues:new Map([['payment',[-100,-150]]]),forecastValues:new Map([['payment',[0,0]]])};
+assert.deepEqual(Analysis.financingPayments(financingHistory).values,[100,150]);

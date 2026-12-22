@@ -197,7 +197,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         salary_source = category.startswith('salary:')
         mortgage_id = category.split(':', 1)[1] if category.startswith('mortgage:') else None
         mortgage = mortgages.get(mortgage_id)
-        group_category = 'mortgages' if mortgage else 'salary' if salary_source else category
+        group_category = ('financing' if mortgage.get('kind') == 'family_loan' else 'mortgages') if mortgage else 'salary' if salary_source else category
         group_id = 'monzo:category:' + group_category
         nodes.setdefault(group_id, {
             'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
@@ -221,6 +221,8 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         })
         histories[line_id][month] += amount
         dates[line_id].append(row['date'])
+        if root == 'financing':
+            lines[line_id].setdefault('cash_events', []).append({'date':row['date'],'amount':row['amount'],'source':'Monzo','source_id':row['source_id'],'internal_transfer':row['internal_transfer']})
         if root != 'other':
             inflows[month] += max(0, amount)
             outflows[month] += max(0, -amount)
@@ -239,9 +241,10 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             matched = [row for row in all_rows if row['category'] == 'mortgage:' + key]
             loan, suggestion = mortgage_record(key, mortgage, matched, as_of)
             loans.append(loan)
-            line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':'monzo:category:mortgages','label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
-            line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion,
-                        cash_events=[{'date':row['date'],'amount':row['amount'],'source':'Monzo','source_id':row['source_id']} for row in matched])
+            parent = 'monzo:category:financing' if mortgage.get('kind') == 'family_loan' else 'monzo:category:mortgages'
+            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') == 'family_loan' else 'Mortgages','kind':'group'})
+            line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':parent,'label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
+            line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion)
     for account, bank in zip(accounts, bank_accounts):
         entries = defaultdict(list)
         amounts = defaultdict(int)

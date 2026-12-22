@@ -85,7 +85,7 @@
         let first = (rule.anchor || snapshot.as_of).slice(0, 7),
           day = Number((rule.anchor || snapshot.as_of).slice(8, 10));
         while (R.dayInMonth(first, day) <= snapshot.as_of) first = R.monthAdd(first, 1);
-        count = Math.min(600, Math.max(count, monthIndex(first) - monthIndex(current) + terms.term));
+        if (!terms.open_ended) count = Math.min(600, Math.max(count, monthIndex(first) - monthIndex(current) + terms.term));
       }
       // Project only this already-resolved loan for fixed terms and pattern estimates.
       // The shared engine applies its cashflow exceptions; no second amortisation formula.
@@ -188,7 +188,7 @@
       const cleared = last >= 0 && rows[last].closing <= 0.005;
       if (cleared) rows = rows.slice(0, last + 1);
       if (!cleared && openingBalance > 0.005)
-        warnings.push('The balance is not cleared within the displayed schedule.');
+        warnings.push(terms?.open_ended ? 'Interest-only payments continue with the principal outstanding. No repayment date has been entered.' : 'The balance is not cleared within the displayed schedule.');
     }
     const activeRows = rows.filter((r) => Math.abs(r.payment) > 0.005 || Math.abs(r.forecast_cash) > 0.005),
       next = rows.find((r) => Math.abs(r.forecast_cash) > 0.005) || null,
