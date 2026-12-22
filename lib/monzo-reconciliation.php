@@ -59,19 +59,21 @@ function cf_reconciliation_assignment(array $row, array $state): array
     if ($decision !== null) return ['category' => $decision, 'status' => 'confirmed'];
     $rule = $state['account_payees'][$row['reconciliation_account_payee'] ?? ''] ?? $state['payees'][$row['reconciliation_payee'] ?? ''] ?? null;
     if ($rule !== null) return ['category' => $rule, 'status' => 'rule'];
-    if ($row['amount'] < 0) foreach ($state['merchant_patterns'] as $pattern => $category) {
+    foreach ($state['merchant_patterns'] as $pattern => $category) {
         if (cf_reconciliation_contains($row['description'], $pattern)) return ['category' => $category, 'status' => 'rule'];
     }
     $suggestion = $base;
     $reason = 'Monzo category';
     if ($row['amount'] > 0 && stripos($row['bank_name'], 'personal') !== false) {
+        $description = $row['description'] . ' ' . ($row['reference'] ?? '');
+        $text = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '', $description));
         foreach ($state['salary_sources'] as $key => $source) {
-            $text = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '', $row['description'] . ' ' . ($row['reference'] ?? '')));
             $payer = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '', $source));
             if ($payer !== '' && strpos($text, $payer) !== false) {
                 return ['category' => 'salary:' . $key, 'status' => 'pending', 'reason' => 'Possible salary from ' . $source];
             }
         }
+        if (preg_match('/\b(salary|payroll|wages)\b/i', $description)) return ['category' => 'salary', 'status' => 'pending', 'reason' => 'Possible salary receipt'];
     }
     foreach ($state['suggestions'] as $pattern => $category) {
         if ($row['amount'] < 0 && cf_reconciliation_contains($row['description'], $pattern)) {
@@ -154,6 +156,7 @@ function cf_reconciliation_save(array $input): array
             if (!isset($index['reconciliation_revision'])) cf_json(['error' => 'The transaction list is being prepared. Try again shortly.'], 409);
             $catalog = cf_reconciliation_catalog($state);
             $matched = [];
+            $remembered = [];
             foreach (cf_reconciliation_rows($index) as $row) {
                 if (!isset($by_id[$row['id']])) continue;
                 $change = $by_id[$row['id']];
@@ -176,6 +179,9 @@ function cf_reconciliation_save(array $input): array
                 if (!is_string($category) || (!isset($catalog[$category]) && $category !== ($row['base_category'] ?? $row['category'])) ||
                     (strpos($category, 'salary') === 0 && $row['amount'] <= 0)) cf_json(['error' => 'Choose a valid category. Salary requires a receipt.'], 422);
                 if (!empty($change['remember'])) {
+                    $key = strpos($category, 'salary') === 0 ? $row['reconciliation_account_payee'] : $row['reconciliation_payee'];
+                    if (isset($remembered[$key]) && $remembered[$key] !== $category) cf_json(['error' => 'Matching payee rules have conflicting categories. Save the exceptions individually.'], 422);
+                    $remembered[$key] = $category;
                     if (strpos($category, 'salary') === 0) $state['account_payees'][$row['reconciliation_account_payee']] = $category;
                     else {
                         unset($state['account_payees'][$row['reconciliation_account_payee']]);

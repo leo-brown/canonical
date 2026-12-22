@@ -99,7 +99,7 @@ class MonzoActuals(unittest.TestCase):
         import monzo_refresh as worker
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
-            bank = account('acc_personal', 'Personal', 10000, tx('a', -2000, 'general', 'Example Market'))
+            bank = account('acc_personal', 'Personal', 10000, tx('a', -2000, 'general', 'Example Market'), tx('refund', 200, 'general', 'Example Market'))
             snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
             (state/'actuals.json').write_text(json.dumps(snapshot))
             publish_ledger(state,ledger)
@@ -111,6 +111,10 @@ class MonzoActuals(unittest.TestCase):
             self.assertEqual(updated['import_completed_at'],snapshot['import_completed_at'])
             self.assertEqual(updated['reconciliation_revision'],1)
             self.assertTrue(any(node.get('category')=='groceries' for node in updated['nodes']))
+            index = json.loads((state/'ledger-index.json').read_text())
+            account_meta = index['accounts'][0]
+            ledger_rows = json.loads((state/'ledger-cache'/index['generation']/(account_meta['key']+'--2025-01.json')).read_text())
+            self.assertTrue(all(row['category']=='groceries' and row['reconciliation_status']=='rule' for row in ledger_rows))
             self.assertEqual(json.loads((state/'monzo-reconciliation-status.json').read_text())['status'],'complete')
 
     def test_reclassification_keeps_legacy_combined_coverage_boundary(self):

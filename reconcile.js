@@ -64,8 +64,12 @@ function makeRow(row) {
       clear.onclick=()=>{if(row.status==='rule'&&!window.confirm('Forget the remembered category for matching payee transactions?')) return; saveChanges([{id:row.id,clear:true}]);};action.append(clear);
     }
     rowControls.set(row.id,{row,select,remember});
+    select.onchange=updateConfirmButton;
   }
   tr.append(date,description,amount,category,action);return tr;
+}
+function updateConfirmButton() {
+  $('reconcile-confirm-page').disabled=![...rowControls.values()].some(({row,select})=>row.status==='pending'&&select.value!=='general');
 }
 function render(data) {
   current=data;
@@ -82,7 +86,7 @@ function render(data) {
   $('reconcile-count').textContent=`${data.count.toLocaleString('en-GB')} transactions`;
   $('reconcile-page').textContent=data.count?`${offset+1}–${Math.min(offset+data.rows.length,data.count)} of ${data.count.toLocaleString('en-GB')}`:'0 transactions';
   $('reconcile-prev').disabled=offset===0;$('reconcile-next').disabled=offset+50>=data.count;
-  $('reconcile-confirm-page').disabled=!data.rows.some(r=>r.status==='pending');
+  updateConfirmButton();
   const salaries=Object.values(data.salary_sources);$('reconcile-sources').textContent=salaries.length?'Salary sources: '+salaries.join(', '):'Add a salary source to identify receipts from a specific business.';
   updateApplied(data);
 }
@@ -121,7 +125,7 @@ for(const id of ['reconcile-bank','reconcile-status','reconcile-direction']) $(i
 $('reconcile-prev').onclick=()=>{offset=Math.max(0,offset-50);load();};
 $('reconcile-next').onclick=()=>{offset+=50;load();};
 $('reconcile-confirm-page').onclick=()=>{
-  const changes=[...rowControls.values()].filter(({row})=>row.status==='pending').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked}));
+  const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked}));
   if(changes.length) saveChanges(changes);
 };
 $('reconcile-category-form').onsubmit=event=>{event.preventDefault();const type=$('reconcile-category-type').value;saveChanges([],type==='salary'?'add_salary':'add_category',{name:$('reconcile-category-name').value,root:type});};

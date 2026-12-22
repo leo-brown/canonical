@@ -38,7 +38,7 @@ def classify(row, state, catalog):
         return
     decisions = state.get('transactions') or {}
     rule = (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
-    if not rule and row['amount'] < 0:
+    if not rule:
         rule = next((category for pattern, category in (state.get('merchant_patterns') or {}).items() if pattern.casefold() in row['description'].casefold()), None)
     decision = decisions.get(row['id'])
     category = decision or rule or base
