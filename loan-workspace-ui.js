@@ -84,7 +84,7 @@
                 ? `<small>Canonical adjusted · Xero ${money(l.xero_balance)}</small>`
                 : '<small>Xero book balance</small>';
           const display = R.presentation({ id, label: l.name }, state.plan);
-          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${l.mortgage?.repayment_style === 'contractual_balance' ? l.mortgage.rate + '% APR · HSBC' : terms.rate + '% annual'}${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (l.mortgage?.kind === 'personal_loan' ? '<small>Fixed instalments</small>' : l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
+          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${l.mortgage?.repayment_style === 'contractual_balance' ? l.mortgage.rate + '% APR' : terms.rate + '% annual'}${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (l.mortgage?.kind === 'personal_loan' ? '<small>Fixed instalments</small>' : l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
         })
         .join('')}</tbody></table></div>`;
     }
@@ -347,7 +347,7 @@
           if (Number.isFinite(m.estimated_payment) && Math.abs(m.estimated_payment - m.payment) > 0.005) particulars.push(['Supplied monthly estimate', precise.format(m.estimated_payment)]);
           if (m.funding_account) particulars.push(['Funding to external mortgage account', precise.format(m.cash_payment) + ' monthly'], ['Estimated lender instalment', precise.format(m.payment) + ' monthly']);
           if (m.rate_until && m.follow_on_rate == null) data.warnings.push('The supplied rate is held as a planning assumption after ' + dateName(m.rate_until) + '. Update the terms once the replacement rate is agreed.');
-          if (contractual) data.warnings.push('Payments are made from HSBC. Recorded instalments are shown here and future instalments are included in the household forecast. The outstanding statement balance includes contractual interest and may differ from the settlement figure.');
+          if (contractual) data.warnings.push('Payments are made from ' + loan.mortgage.lender + '. Recorded instalments are shown here and future instalments are included in the household forecast. The outstanding statement balance includes contractual interest and may differ from the settlement figure.');
           if (m.funding_account) data.warnings.push('Revolut funding is recorded in Monzo. Lender repayments and principal are estimated until the lender statement is entered.');
         }
         if (data.kind === 'fixed')
@@ -429,7 +429,7 @@
         );
         const scheduleNote =
           data.kind === 'fixed'
-            ? contractual ? 'Each repayment reduces the contractual instalment balance. HSBC reports an interest-inclusive balance and the remaining instalment count.' : data.terms.open_ended ? 'Interest-only payments continue indefinitely. The entered principal remains outstanding.' : 'Payments, interest and capital follow the saved repayment terms. The final payment is capped at the remaining balance.'
+            ? contractual ? 'Each repayment reduces the contractual instalment balance. The lender reports an interest-inclusive balance and the remaining instalment count.' : data.terms.open_ended ? 'Interest-only payments continue indefinitely. The entered principal remains outstanding.' : 'Payments, interest and capital follow the saved repayment terms. The final payment is capped at the remaining balance.'
             : data.kind === 'sales_share'
               ? 'Collections change with forecast sales and stop when the lender balance is repaid. In-transit collections have already reduced the statement balance; they leave bank cash once.'
               : 'These payments follow the existing cashflow rule. Enter repayment terms to model interest, capital and a payoff date.';
