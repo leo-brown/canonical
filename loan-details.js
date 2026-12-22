@@ -34,7 +34,9 @@
       projection = null;
     let pending = 0,
       history = [];
-    if (node?.cash_events?.length)
+    if (loan.recorded_payments?.length)
+      history = [...loan.recorded_payments].filter(e => e.date <= snapshot.as_of).sort((a,b) => b.date.localeCompare(a.date));
+    else if (node?.cash_events?.length)
       history = [...node.cash_events]
         .filter((e) => e.date <= snapshot.as_of)
         .sort((a, b) => b.date.localeCompare(a.date))

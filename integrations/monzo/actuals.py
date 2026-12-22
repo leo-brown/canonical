@@ -11,6 +11,7 @@ from .api import timestamp
 
 LONDON = ZoneInfo('Europe/London')
 from .mortgages import match_mortgage, mortgage_record
+from .statements import include_statements
 from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, classify, counterparty_account_key
 
 CATEGORY_ROOT = {key: value['root'] for key, value in CATALOG.items()}
@@ -136,6 +137,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     if not accounts:
         raise ValueError('Choose at least one Monzo account.')
     reconciliation = reconciliation or {}
+    accounts, all_rows = include_statements(accounts, all_rows, reconciliation, str(as_of))
     catalog = categories(reconciliation)
     mortgages = reconciliation.get('mortgages') or {}
     as_of = str(as_of)
@@ -160,7 +162,10 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         balance = account['balance']
         if balance.get('currency', 'GBP') != 'GBP' or type(balance.get('balance')) is not int:
             raise ValueError('Monzo did not return a GBP account balance.')
-        bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True})
+        bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True,
+                              **({k: account[k] for k in ('source', 'statement_as_of', 'statement_revision')} if account.get('source') == 'statement' else {})})
+        if account.get('statement_as_of') and account['statement_as_of'] < as_of:
+            warnings.append(f"{account['name']} was last imported through {account['statement_as_of']}. Combined cash uses its last reported balance.")
         zero_before[account['id']] = zero_before_opening(account, account_rows[account['id']])
         effective_starts.append(earliest if zero_before[account['id']] else coverage_time(account))
     common_since = max(effective_starts)
@@ -185,7 +190,15 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     legacy_categories = defaultdict(set)
     for row in eligible:
         legacy_categories[(row['bank_id'], row['monzo_category'], row['description'].casefold())].add(row['_rule_category'])
-    for row in eligible:
+    def allocated_rows():
+        for row in eligible:
+            attribution = row.get('income_attribution')
+            if attribution:
+                for category, amount in attribution['parts'].items():
+                    yield {**row, 'category': category, '_cents': amount, 'amount': amount / 100}
+            else:
+                yield row
+    for row in allocated_rows():
         amount = row['_cents']
         month = row['date'][:7]
         flows[month] += amount
@@ -197,7 +210,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         salary_source = category.startswith('salary:')
         mortgage_id = category.split(':', 1)[1] if category.startswith('mortgage:') else None
         mortgage = mortgages.get(mortgage_id)
-        group_category = ('financing' if mortgage.get('kind') == 'family_loan' else 'mortgages') if mortgage else 'salary' if salary_source else category
+        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'mortgages') if mortgage else 'salary' if salary_source else category
         group_id = 'monzo:category:' + group_category
         nodes.setdefault(group_id, {
             'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
@@ -222,7 +235,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         histories[line_id][month] += amount
         dates[line_id].append(row['date'])
         if root == 'financing':
-            lines[line_id].setdefault('cash_events', []).append({'date':row['date'],'amount':row['amount'],'source':'Monzo','source_id':row['source_id'],'internal_transfer':row['internal_transfer']})
+            lines[line_id].setdefault('cash_events', []).append({'date':row['date'],'amount':row['amount'],'source':row['source'],'source_id':row['source_id'],'internal_transfer':row['internal_transfer']})
         if root != 'other':
             inflows[month] += max(0, amount)
             outflows[month] += max(0, -amount)
@@ -241,8 +254,8 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             matched = [row for row in all_rows if row['category'] == 'mortgage:' + key]
             loan, suggestion = mortgage_record(key, mortgage, matched, as_of)
             loans.append(loan)
-            parent = 'monzo:category:financing' if mortgage.get('kind') == 'family_loan' else 'monzo:category:mortgages'
-            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') == 'family_loan' else 'Mortgages','kind':'group'})
+            parent = 'monzo:category:financing' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'monzo:category:mortgages'
+            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'Mortgages','kind':'group'})
             line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':parent,'label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
             line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion)
     for account, bank in zip(accounts, bank_accounts):
@@ -254,7 +267,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             entries[month].append({key: value for key, value in row.items() if not key.startswith('_')})
         position = account['balance']['balance']
         bank_months = {}
-        for month in reversed(list(months_between(account['cache']['coverage_start'], as_of))):
+        for month in reversed(list(months_between(account['cache']['coverage_start'], account.get('statement_as_of', as_of)))):
             end = position
             position -= amounts[month]
             bank_months[month] = {'count': len(entries[month]), 'amount': amounts[month] / 100, 'opening': position / 100, 'closing': end / 100}
@@ -282,8 +295,8 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         'loans': loans, 'feeds': [{'name': 'Monzo transactions', 'status': 'Complete', 'complete': imported_at}],
         'warnings': list(dict.fromkeys(warnings)), 'control_difference': 0,
         'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION,
-        'basis': 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
-        'history_basis': 'Reconstructed from the latest available Monzo account balances and imported transactions.',
+        'basis': 'GBP movements in selected Monzo and imported statement accounts. Identified paired bank transfers cancel in combined cash.' if reconciliation.get('statement_accounts') else 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
+        'history_basis': 'Reconstructed from the latest available bank account balances and imported transactions.',
         'recurring_sales': {'complete': True, 'templates': [], 'invoices': []},
         'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
         'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,

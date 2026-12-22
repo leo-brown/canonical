@@ -34,6 +34,8 @@ def match_mortgage(entry, label, bank_id, mortgages):
 
 
 def annual_rate_on(mortgage, date):
+    if mortgage.get('repayment_style') == 'contractual_balance':
+        return 0
     if mortgage.get('follow_on_rate') is not None and mortgage.get('rate_until') and date > mortgage['rate_until']:
         return mortgage['follow_on_rate']
     return mortgage['rate']
@@ -70,17 +72,19 @@ def mortgage_record(key, mortgage, rows, as_of):
     interest_only = mortgage.get('repayment_style') == 'interest_only'
     open_ended = bool(mortgage.get('open_ended'))
     funding_account = mortgage.get('funding_account', bool(mortgage.get('match_payee')))
+    external = mortgage.get('external_payments') or []
     after = defaultdict(list)
-    for row in rows:
+    starting_rate = annual_rate_on(mortgage, mortgage['balance_as_of'])
+    for row in [*rows, *external]:
         if mortgage['balance_as_of'] < row['date'] <= as_of and row['amount'] < 0:
             after[row['date'][:7]].append(row)
-    initial_term = 600 if open_ended else remaining_term(mortgage['balance'], mortgage['rate'], mortgage['payment'])
+    initial_term = 600 if open_ended else remaining_term(mortgage['balance'], starting_rate, mortgage['payment'])
     for elapsed, month in enumerate(sorted(after)):
         items = after[month]
         paid = sum(cents(-r['amount']) for r in items)
         rate = annual_rate_on(mortgage, max(r['date'] for r in items))
         if funding_account:
-            target = mortgage['payment'] if rate == mortgage['rate'] else amortising_payment(balance / 100, rate, max(1, initial_term - elapsed))
+            target = mortgage['payment'] if rate == starting_rate else amortising_payment(balance / 100, rate, max(1, initial_term - elapsed))
             paid = min(paid, cents(target))
         interest = cents(balance / 100 * rate / 1200)
         if not interest_only:
@@ -88,15 +92,17 @@ def mortgage_record(key, mortgage, rows, as_of):
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
     term = 600 if open_ended else max(1, initial_term - len(after))
-    planned_payment = mortgage['payment'] if rate == mortgage['rate'] else amortising_payment(current, rate, term)
+    planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']
     safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional')}
     safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=bool(after) and not interest_only, remaining_term=None if open_ended else term)
     loan = {'name': mortgage['name'], 'line_id': 'monzo:mortgage:' + key, 'balance': current, 'mortgage': safe}
+    if external:
+        loan['recorded_payments'] = [{'date': row['date'], 'amount': row['amount'], 'source': row.get('source', mortgage['lender'])} for row in external if row['date'] <= as_of]
     terms = {'balance': current, 'rate': rate, 'term': term, 'payment': planned_payment, 'funding_extra': funding_extra}
     if interest_only:
         terms.update(repayment_style='interest_only', open_ended=open_ended)
     if mortgage.get('rate_until') and mortgage.get('follow_on_rate') is not None and as_of <= mortgage['rate_until']:
         terms.update(rate_until=mortgage['rate_until'], follow_on_rate=mortgage['follow_on_rate'])
-    suggestion = {'frequency':'loan', 'base':planned_payment + funding_extra, 'sign':-1, 'growth':0, 'anchor':next_payment(as_of,mortgage['payment_day']), 'loan':terms, 'confidence':'Entered mortgage terms; estimated repayment and remaining term'}
+    suggestion = {'frequency':'loan', 'base':planned_payment + funding_extra, 'sign':-1, 'growth':0, 'anchor':next_payment(as_of,mortgage['payment_day']), 'loan':terms, 'confidence':'Contractual instalment balance including interest' if mortgage.get('repayment_style') == 'contractual_balance' else 'Entered loan terms; estimated repayment and remaining term'}
     return loan, suggestion

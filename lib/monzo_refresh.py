@@ -218,7 +218,8 @@ def apply_saved_reconciliation():
                         coverage = candidate
                 accounts.append({**meta, 'id': account['id'], 'name': account['name'],
                                  'balance': {'balance': round(account['balance'] * 100), 'currency': 'GBP'},
-                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage}})
+                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage},
+                                 **({'source': 'statement'} if account.get('source') == 'statement' else {})})
                 for month in account['months']:
                     path = generation / (account['key'] + '--' + month + '.json')
                     if not path.exists():
@@ -232,12 +233,19 @@ def apply_saved_reconciliation():
                             row['managed_transfer'] = counterparty.get('account_id') in selected_ids and counterparty.get('account_id') != account['id']
                             row['mortgage_match'] = actuals.match_mortgage(raw, row['description'], account['id'], state.get('mortgages') or {})
                         rows.append(row)
-            updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state, combined_from=snapshot.get('monzo_history_from'))
-            if updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']:
-                raise ValueError('Reclassification would change recorded balances.')
+            previous_statements = {a['id']: a.get('statement_revision') for a in index['accounts'] if a.get('source') == 'statement'}
+            registered_statements = {key: value.get('revision', 1) for key, value in (state.get('statement_accounts') or {}).items()}
+            combined_from = snapshot.get('monzo_history_from') if previous_statements == registered_statements else None
+            updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state, combined_from=combined_from)
             prior_accounts = {account['id']: account for account in index['accounts']}
+            new_statements = {a['id']: a.get('statement_revision') for a in statement['accounts'] if a.get('source') == 'statement'}
+            if previous_statements == new_statements and (updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']):
+                raise ValueError('Reclassification would change recorded balances.')
             for account in statement['accounts']:
-                if account['months'] != prior_accounts[account['id']]['months'] or account['balance'] != prior_accounts[account['id']]['balance']:
+                if account.get('source') == 'statement' and previous_statements.get(account['id']) != new_statements.get(account['id']):
+                    continue
+                prior = prior_accounts.get(account['id'])
+                if not prior or account['months'] != prior['months'] or account['balance'] != prior['balance']:
                     raise ValueError('Reclassification would change individual bank balances.')
             publish_ledger(STATE, statement)
             atomic_json(STATE / 'actuals.json', updated)

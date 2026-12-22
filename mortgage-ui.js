@@ -10,6 +10,10 @@
         id = mortgageId;
         const terms = loan.mortgage;
         $('mortgage-terms-title').textContent = loan.name;
+        const contractual = terms.repayment_style === 'contractual_balance';
+        form.elements.rate.parentElement.firstChild.textContent = contractual ? 'Contractual APR (%)' : 'Current annual rate (%)';
+        form.elements.settled.parentElement.firstChild.textContent = contractual ? 'Instalments paid (£)' : 'Principal repaid (£)';
+        form.querySelector('.muted').textContent = contractual ? 'Use the latest lender statement to reset the contractual balance and date. Interest is included in the instalment balance.' : 'Use the latest lender statement to reset the balance and date. The forecast estimates the remaining term and reducing-balance interest from your entered terms.';
         for (const field of form.elements) if (field.name) field.value = field.name === 'balance' ? terms.statement_balance : (terms[field.name] ?? '');
         form.elements.balance_as_of.max = getState().actuals.as_of;
         status.textContent = '';
@@ -20,7 +24,7 @@
         event.preventDefault();
         const button = form.querySelector('button[type=submit]');
         button.disabled = true;
-        status.textContent = 'Saving mortgage terms…';
+        status.textContent = 'Saving loan terms…';
         try {
           const terms = {};
           for (const field of form.elements) if (field.name) terms[field.name] = field.type === 'number' ? (field.value === '' ? null : Number(field.value)) : field.value;

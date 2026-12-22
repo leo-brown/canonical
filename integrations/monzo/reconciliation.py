@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 6
+RECONCILIATION_VERSION = 7
 
 
 def canonical_category(category):
@@ -15,7 +15,7 @@ def canonical_category(category):
 def categories(state):
     result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
-    result.update({f'mortgage:{key}': {'label': f'{"Loan" if mortgage.get("kind") == "family_loan" else "Mortgage"} — {mortgage["name"]}', 'root': 'financing'}
+    result.update({f'mortgage:{key}': {'label': f'{"Loan" if mortgage.get("kind") in ("family_loan", "personal_loan") else "Mortgage"} — {mortgage["name"]}', 'root': 'financing'}
                    for key, mortgage in (state.get('mortgages') or {}).items()})
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}
                    for key, name in (state.get('salary_sources') or {}).items()})
@@ -53,6 +53,7 @@ def classify(row, state, catalog):
     row['reconciliation_account_payee'] = account_payee
     row.pop('reconciliation_source_label', None)
     row.pop('reconciliation_rule_kind', None)
+    row.pop('income_attribution', None)
     if row['internal_transfer'] or row.get('managed_transfer') or base == 'pots':
         category = 'transfers' if row['internal_transfer'] or row.get('managed_transfer') else 'pots'
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='other', transfer=True, reconciliation_status='automatic')
@@ -81,6 +82,18 @@ def classify(row, state, catalog):
             row['reconciliation_source_label'] = bank_rule['label']
         if not decision:
             row['reconciliation_rule_kind'] = 'bank_account'
+    attribution = (state.get('income_attributions') or {}).get(row['id'])
+    if not decision and category == 'income' and row['amount'] > 0 and attribution:
+        parts = attribution.get('parts') or {}
+        if (parts and sum(parts.values()) == round(row['amount'] * 100) and
+                all(type(cents) is int and cents > 0 and (key == 'income' or key.startswith('salary:') and key in catalog)
+                    for key, cents in parts.items())):
+            category = next(iter(parts)) if len(parts) == 1 else 'salary'
+            row['income_attribution'] = attribution
+            row.update(category=category, category_label=category_info(category, catalog)['label'],
+                       _rule_category=rule or base, _root='sales', transfer=False,
+                       reconciliation_status='confirmed', reconciliation_rule_kind='income_attribution')
+            return
     root = category_info(category, catalog)['root']
     row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=rule or base, _root=root, transfer=root == 'other',
                reconciliation_status='confirmed' if decision else 'rule' if rule else 'pending')

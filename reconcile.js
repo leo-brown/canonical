@@ -58,11 +58,11 @@ function makeRow(row) {
   const description = element('td'); description.append(element('strong',row.description)); if(row.reference) description.append(element('small',row.reference));
   const amount = element('td', money.format(row.amount), row.amount > 0 ? 'amount-in' : 'amount-out');
   const category = element('td'); const action = element('td',undefined,'reconcile-row-buttons');
-  if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small','Automatically reconciled')); action.append(element('span',row.rule_kind==='mortgage'?'Mortgage repayment':'Transfer')); }
+  if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small',row.reason || 'Automatically reconciled')); action.append(element('span',row.rule_kind==='mortgage'?'Mortgage repayment':'Transfer')); }
   else {
     const select=categorySelect(row); const remember=element('input'); remember.type='checkbox';
     const rememberLabel=element('label',undefined,'remember-payee'); rememberLabel.append(remember,document.createTextNode(row.can_remember_account?'Remember bank account':'Remember payee')); rememberLabel.title=row.can_remember_account?'Match the same bank account, direction and Monzo account.':'Apply to matching payee and direction. Salary rules apply to this account.';
-    const reason = row.status==='pending' ? 'Suggested · ' + row.reason : row.status==='rule' ? (row.rule_kind==='bank_account' ? 'Reconciled by bank account rule' + (row.source_label ? ' · ' + row.source_label : '') : 'Reconciled by payee rule') : 'Reconciled individually';
+    const reason = row.rule_kind==='income_attribution' ? 'HSBC statement · ' + row.reason : row.status==='pending' ? 'Suggested · ' + row.reason : row.status==='rule' ? (row.rule_kind==='bank_account' ? 'Reconciled by bank account rule' + (row.source_label ? ' · ' + row.source_label : '') : 'Reconciled by payee rule') : 'Reconciled individually';
     category.append(select,rememberLabel,element('small',reason));
     const button=element('button',row.status==='pending'?'Confirm':'Update','button button-dark'); button.type='button';
     button.onclick=()=>saveChanges([{id:row.id,category:select.value,remember:remember.checked,remember_scope:row.can_remember_account?'counterparty':'payee'}]); action.append(button);

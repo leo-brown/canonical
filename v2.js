@@ -461,7 +461,7 @@ function renderReconciliation() {
   reconciliationSource = actuals;
   reconciliationPlexus = plexusData;
   if (actuals.provider === 'monzo') {
-    section.innerHTML = `<summary>Imported bank balances</summary><div class="header-data-panel"><p>Monzo available cash: <b>${money(actuals.cash)}</b> · ${dateName(actuals.as_of)}</p><p>Last import ${dateTimeName(actuals.import_completed_at)} · History from ${dateName(actuals.monzo_history_from)}</p>${(actuals.cash_accounts || []).map(account => `<p>${esc(account.name)}: ${money(account.balance)}</p>`).join('')}</div>`;
+    section.innerHTML = `<summary>Imported bank balances</summary><div class="header-data-panel"><p>Available bank cash: <b>${money(actuals.cash)}</b> · ${dateName(actuals.as_of)}</p><p>Last import ${dateTimeName(actuals.import_completed_at)} · History from ${dateName(actuals.monzo_history_from)}</p>${(actuals.cash_accounts || []).map(account => `<p>${esc(account.name)}: ${money(account.balance)}${account.statement_as_of ? ` · Statement ${dateName(account.statement_as_of)}` : ''}</p>`).join('')}</div>`;
     return;
   }
   if (!actuals.import_completed_at && !actuals.data_updated_at) {

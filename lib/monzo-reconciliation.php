@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'income_attributions' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -23,7 +23,7 @@ function cf_reconciliation_catalog(array $state): array
 {
     $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
-    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => (($mortgage['kind'] ?? '') === 'family_loan' ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing'];
+    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => (in_array($mortgage['kind'] ?? '', ['family_loan', 'personal_loan'], true) ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing'];
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
     return $catalog;
 }
@@ -67,12 +67,33 @@ function cf_reconciliation_contains(string $text, string $pattern): bool
 function cf_reconciliation_assignment(array $row, array $state): array
 {
     $base = cf_reconciliation_category($row['base_category'] ?? $row['category']);
-    if (!empty($row['internal_transfer']) || !empty($row['managed_transfer'])) return ['category' => 'transfers', 'status' => 'automatic'];
+    if (!empty($row['internal_transfer']) || !empty($row['managed_transfer'])) {
+        $attribution = $state['income_attributions'][$row['id']] ?? null;
+        if (!empty($row['statement_transfer']) && $attribution) {
+            $labels = [];
+            foreach ($attribution['parts'] as $key => $amount) $labels[] = ($key === 'income' ? 'Unattributed' : ($state['salary_sources'][substr($key, 7)] ?? $key)) . ' £' . number_format($amount / 100, 2);
+            return ['category' => 'transfers', 'status' => 'automatic', 'rule_kind' => 'statement_transfer', 'reason' => 'HSBC statement · ' . ($attribution['method'] ?? 'Statement allocation') . ' · ' . implode(', ', $labels)];
+        }
+        return ['category' => 'transfers', 'status' => 'automatic'];
+    }
     if ($base === 'pots') return ['category' => 'pots', 'status' => 'automatic'];
     if (isset($state['mortgages'][$row['mortgage_match'] ?? ''])) return ['category' => 'mortgage:' . $row['mortgage_match'], 'status' => 'automatic', 'rule_kind' => 'mortgage'];
     $decision = $state['transactions'][$row['id']] ?? null;
     if ($decision !== null) return ['category' => cf_reconciliation_category($decision), 'status' => 'confirmed'];
     $bank_rule = $state['counterparty_rules'][$row['reconciliation_counterparty'] ?? ''] ?? null;
+    if (cf_reconciliation_category($bank_rule['category'] ?? '') === 'income' && $row['amount'] > 0 && isset($state['income_attributions'][$row['id']])) {
+        $attribution = $state['income_attributions'][$row['id']];
+        $parts = $attribution['parts'] ?? [];
+        $catalog = cf_reconciliation_catalog($state);
+        if ($parts && array_sum($parts) === (int) round($row['amount'] * 100)) {
+            $labels = [];
+            foreach ($parts as $key => $amount) {
+                if (!is_int($amount) || $amount <= 0 || ($key !== 'income' && (!str_starts_with($key,'salary:') || !isset($catalog[$key])))) { $labels = []; break; }
+                $labels[] = ($key === 'income' ? 'Unattributed' : $catalog[$key]['label']) . ' £' . number_format($amount / 100, 2);
+            }
+            if ($labels) return ['category' => count($parts) === 1 ? array_key_first($parts) : 'salary', 'status' => 'confirmed', 'rule_kind' => 'income_attribution', 'reason' => ($attribution['method'] ?? 'Statement allocation') . ' · ' . implode(', ', $labels)];
+        }
+    }
     if (isset($bank_rule['category'])) return ['category' => cf_reconciliation_category($bank_rule['category']), 'status' => 'rule', 'rule_kind' => 'bank_account', 'source_label' => $bank_rule['label'] ?? ''];
     $rule = $state['account_payees'][$row['reconciliation_account_payee'] ?? ''] ?? $state['payees'][$row['reconciliation_payee'] ?? ''] ?? null;
     if ($rule !== null) return ['category' => cf_reconciliation_category($rule), 'status' => 'rule'];
@@ -227,7 +248,8 @@ function cf_reconciliation_save(array $input): array
                 $assignment = cf_reconciliation_assignment($row, $state);
                 if ($assignment['status'] === 'automatic') cf_json(['error' => 'Paired account and pot transfers are already reconciled automatically.'], 422);
                 if (!empty($change['clear'])) {
-                    if ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
+                    if (($assignment['rule_kind'] ?? '') === 'income_attribution') unset($state['income_attributions'][$id]);
+                    elseif ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
                     elseif ($assignment['status'] === 'rule') {
                         if (($assignment['rule_kind'] ?? '') === 'bank_account') unset($state['counterparty_rules'][$row['reconciliation_counterparty']]);
                         elseif (isset($state['account_payees'][$row['reconciliation_account_payee']])) unset($state['account_payees'][$row['reconciliation_account_payee']]);
@@ -254,7 +276,7 @@ function cf_reconciliation_save(array $input): array
                         unset($state['account_payees'][$row['reconciliation_account_payee']]);
                         $state['payees'][$row['reconciliation_payee']] = $category;
                     }
-                    unset($state['transactions'][$id]);
+                    unset($state['transactions'][$id], $state['income_attributions'][$id]);
                 } else $state['transactions'][$id] = $category;
             }
             if (count($matched) !== count($by_id)) cf_json(['error' => 'A selected transaction is no longer in the published ledger. Reload the list.'], 409);

@@ -79,6 +79,59 @@ class MonzoActuals(unittest.TestCase):
         self.assertTrue(line['suggestion']['loan']['open_ended'])
         self.assertEqual(line['cash_events'][0]['amount'],-178.67)
 
+    def test_statement_income_split_preserves_one_bank_receipt(self):
+        bank = account('acc_a', 'Personal', 350000, tx('receipt', 350000, 'income', 'Example clearing account'))
+        source_a, source_b = 'salary:company-a', 'salary:company-b'
+        receipt_id = 'Monzo:acc_a:receipt'
+        state = {'salary_sources': {'company-a': 'Example A', 'company-b': 'Example B'},
+                 'income_attributions': {receipt_id: {'parts': {source_a: 150000, source_b: 200000}, 'method': 'Exact recent combined amounts'}}}
+        before, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        self.assertEqual(snapshot['cash_history'], before['cash_history'])
+        self.assertEqual(snapshot['metrics'], before['metrics'])
+        rows = ledger['accounts'][0]['rows']['2025-01']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['amount'], 3500)
+        self.assertEqual(rows[0]['income_attribution']['parts'], state['income_attributions'][receipt_id]['parts'])
+        amounts = {n['label']: n['history']['2025-01'] for n in snapshot['nodes'] if n.get('category') in (source_a, source_b)}
+        self.assertEqual(amounts, {'Example A': 1500, 'Example B': 2000})
+        state['transactions'] = {receipt_id: source_a}
+        updated, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        self.assertEqual(next(n['history']['2025-01'] for n in updated['nodes'] if n.get('category') == source_a), 3500)
+
+    def test_statement_account_pairs_transfers_and_preserves_each_bank_balance(self):
+        bank = account('acc_a', 'Personal', 350000, tx('receipt', 350000, 'income', 'Example clearing account'))
+        state = {'salary_sources': {'example': 'Example company'}, 'statement_accounts': {'statement:example': {
+            'name': 'Example bank', 'coverage_start': '2025-01-01', 'as_of': '2025-01-20', 'balance_cents': 10000,
+            'transactions': [{'date': '2025-01-10', 'description': 'Company dividend', 'cents': 350000, 'category': 'salary:example'},
+                             {'date': '2025-01-10', 'description': 'Transfer', 'cents': -350000, 'linked_id': 'Monzo:acc_a:receipt', 'category': 'transfers'}]}}}
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        self.assertEqual(snapshot['cash'], 3600)
+        self.assertEqual([a['balance'] for a in snapshot['cash_accounts']], [3500, 100])
+        self.assertEqual(snapshot['cash_history']['2025-01']['opening'], 100)
+        recorded = [r for a in ledger['accounts'] for r in a['rows']['2025-01']]
+        self.assertEqual(len(recorded), 3)
+        self.assertEqual(sum(r['amount'] for r in recorded if r['internal_transfer']), 0)
+        source = next(n for n in snapshot['nodes'] if n.get('category') == 'salary:example')
+        self.assertEqual(source['history']['2025-01'], 3500)
+        self.assertEqual(ledger['accounts'][1]['source'], 'statement')
+
+    def test_contractual_loan_with_external_history(self):
+        bank = account('acc_a', 'Personal', 50000)
+        terms = {'name': 'Example loan', 'kind': 'personal_loan', 'lender': 'Example bank', 'balance': 5500,
+                 'principal': 5000, 'settled': 100, 'balance_as_of': '2025-01-20', 'rate': 8.9,
+                 'payment': 100, 'cash_payment': 100, 'payment_day': 15, 'bank_id': 'external',
+                 'repayment_style': 'contractual_balance', 'external_payments': [{'date': '2025-01-15', 'amount': -100, 'source': 'Example bank'}]}
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation={'mortgages': {'personal': terms}})
+        loan = snapshot['loans'][0]
+        self.assertEqual(loan['balance'], 5500)
+        self.assertEqual(loan['mortgage']['rate'], 8.9)
+        self.assertEqual(loan['recorded_payments'][0]['amount'], -100)
+        suggestion = next(n['suggestion'] for n in snapshot['nodes'] if n['id'] == loan['line_id'])
+        self.assertEqual(suggestion['loan']['term'], 55)
+        self.assertEqual(suggestion['loan']['rate'], 0)
+        self.assertEqual(snapshot['cash'], 500)
+
     def test_mortgages_match_payments_without_duplicate_cash_and_retain_terms(self):
         a = {**tx('mortgage',-140000,'cash','Example lender'),'notes':'MTG 12345678'}
         b = tx('funding',-205000,'transfers','Example funding account')

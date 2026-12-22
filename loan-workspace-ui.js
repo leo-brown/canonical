@@ -84,7 +84,7 @@
                 ? `<small>Canonical adjusted · Xero ${money(l.xero_balance)}</small>`
                 : '<small>Xero book balance</small>';
           const display = R.presentation({ id, label: l.name }, state.plan);
-          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${terms.rate}% annual${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
+          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${l.mortgage?.repayment_style === 'contractual_balance' ? l.mortgage.rate + '% APR · HSBC' : terms.rate + '% annual'}${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (l.mortgage?.kind === 'personal_loan' ? '<small>Fixed instalments</small>' : l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
         })
         .join('')}</tbody></table></div>`;
     }
@@ -290,10 +290,12 @@
             : data.kind === 'sales_share'
               ? 'Repayments linked to sales'
               : 'Cashflow pattern · terms not entered';
+        const contractual = loan.mortgage?.repayment_style === 'contractual_balance';
+        const paymentBank = data.history.find(row => row.source)?.source || 'Monzo';
         $('loan-detail-kind').textContent =
-          (loan.mortgage ? (loan.mortgage.kind === 'family_loan' ? 'Interest-only loan · ' : 'Tracked mortgage · ') + loan.mortgage.lender : kind) +
+          (loan.mortgage ? (loan.mortgage.kind === 'family_loan' ? 'Interest-only loan · ' : loan.mortgage.kind === 'personal_loan' ? 'Personal loan · ' : 'Tracked mortgage · ') + loan.mortgage.lender : kind) +
           (data.kind === 'fixed'
-            ? ' · ' + data.terms.rate + '% annual'
+            ? ' · ' + (contractual ? loan.mortgage.rate + '% APR' : data.terms.rate + '% annual')
             : data.kind === 'sales_share'
               ? ' · ' + data.share.rate + '% of sales'
               : '');
@@ -302,7 +304,7 @@
           : '';
         const totals = [
           loanMetric(
-            loan.mortgage ? (loan.mortgage.balance_estimated ? 'Estimated mortgage balance' : 'Entered mortgage balance') : data.adjusted ? 'Canonical adjusted balance' : 'Xero book balance',
+            loan.mortgage ? (loan.mortgage.balance_estimated ? 'Estimated loan balance' : 'Entered loan balance') : data.adjusted ? 'Canonical adjusted balance' : 'Xero book balance',
             precise.format(data.book_balance),
             (loan.mortgage ? 'Statement dated ' + dateName(loan.mortgage.balance_as_of) : 'Report dated ' + dateName(data.as_of)),
           ),
@@ -320,37 +322,38 @@
             data.kind === 'pattern' ? 'Repayment terms are needed' : 'Based on the current forecast',
           ),
           loanMetric(
-            data.kind === 'fixed'
+            contractual ? 'Remaining contractual payments' : data.kind === 'fixed'
               ? data.has_cash_exceptions
                 ? 'Interest under terms'
                 : 'Future interest'
               : data.kind === 'sales_share'
                 ? 'Future cash collections'
                 : 'Forecast cash payments',
-            precise.format(data.kind === 'fixed' ? data.total_interest : data.total_forecast_cash),
-            data.kind === 'sales_share'
+            precise.format(contractual ? data.total_payment : data.kind === 'fixed' ? data.total_interest : data.total_forecast_cash),
+            contractual ? 'Includes contractual interest' : data.kind === 'sales_share'
               ? 'Includes payments still in transit'
               : data.kind === 'pattern'
                 ? 'Next ' + data.rows.length + ' months'
                 : 'Reducing balance calculation',
           ),
         ];
-        if (loan.mortgage && data.history.length) totals.push(loanMetric(loan.mortgage.funding_account ? 'Recorded funding transfers' : 'Recorded bank payments', precise.format(data.history.reduce((sum,row)=>sum+Math.max(0,-row.amount),0)), 'Available Monzo history'));
+        if (loan.mortgage && data.history.length) totals.push(loanMetric(loan.mortgage.funding_account ? 'Recorded funding transfers' : 'Recorded bank payments', precise.format(data.history.reduce((sum,row)=>sum+Math.max(0,-row.amount),0)), 'Available ' + paymentBank + ' history'));
         const particulars = [['Repayment model', kind]];
         if (loan.mortgage) {
           const m = loan.mortgage;
-          particulars.push(['Lender', m.lender], ['Account', m.account_last4 ? m.sort_code + ' · ••••' + m.account_last4 : 'Private lending'], ['Original principal', precise.format(m.principal)], ['Principal repaid (entered)', precise.format(m.settled)], ['Statement balance', precise.format(m.statement_balance)], ['Statement date', dateName(m.balance_as_of)], ['Fixed/current rate until', m.rate_until ? dateName(m.rate_until) : 'Not entered'], ['Follow-on rate', m.follow_on_rate == null ? 'Awaiting new terms' : m.follow_on_rate + '%'], ['Early repayment charge', m.early_repayment_charge == null ? 'Not entered' : m.early_repayment_charge + '%' + (m.early_repayment_charge ? ' · approx. ' + precise.format(loan.balance * m.early_repayment_charge / 100) + ' on current balance' : '')]);
+          particulars.push(['Lender', m.lender], ['Account', m.account_last4 ? m.sort_code + ' · ••••' + m.account_last4 : 'Private lending'], ['Original principal', precise.format(m.principal)], [contractual ? 'Instalments paid (entered)' : 'Principal repaid (entered)', precise.format(m.settled)], ['Statement balance', precise.format(m.statement_balance)], ['Statement date', dateName(m.balance_as_of)], ['Fixed/current rate until', m.rate_until ? dateName(m.rate_until) : 'Not entered'], ['Follow-on rate', m.follow_on_rate == null ? 'Awaiting new terms' : m.follow_on_rate + '%'], ['Early repayment charge', m.early_repayment_charge == null ? 'Not entered' : m.early_repayment_charge + '%' + (m.early_repayment_charge ? ' · approx. ' + precise.format(loan.balance * m.early_repayment_charge / 100) + ' on current balance' : '')]);
           if (m.provisional) data.warnings.push('Principal is provisional. It is inferred from the recorded interest payment and the supplied rate.');
           if (m.property_value != null) particulars.push(['Property value (entered)', money(m.property_value)]);
           if (Number.isFinite(m.estimated_payment) && Math.abs(m.estimated_payment - m.payment) > 0.005) particulars.push(['Supplied monthly estimate', precise.format(m.estimated_payment)]);
           if (m.funding_account) particulars.push(['Funding to external mortgage account', precise.format(m.cash_payment) + ' monthly'], ['Estimated lender instalment', precise.format(m.payment) + ' monthly']);
           if (m.rate_until && m.follow_on_rate == null) data.warnings.push('The supplied rate is held as a planning assumption after ' + dateName(m.rate_until) + '. Update the terms once the replacement rate is agreed.');
+          if (contractual) data.warnings.push('Payments are made from HSBC. Recorded instalments are shown here and future instalments are included in the household forecast. The outstanding statement balance includes contractual interest and may differ from the settlement figure.');
           if (m.funding_account) data.warnings.push('Revolut funding is recorded in Monzo. Lender repayments and principal are estimated until the lender statement is entered.');
         }
         if (data.kind === 'fixed')
           particulars.push(
             ['Plan starting balance', precise.format(data.opening_balance)],
-            ['Annual interest rate', data.terms.rate + '%'],
+            [contractual ? 'Contractual APR' : 'Annual interest rate', (contractual ? loan.mortgage.rate : data.terms.rate) + '%'],
             [
               'Regular monthly payment',
               precise.format(
@@ -359,10 +362,10 @@
               ),
             ],
             ['First scheduled payment', data.rows[0] ? dateName(data.rows[0].date) : 'Not scheduled'],
-            [loan.mortgage ? 'Estimated remaining term' : 'Remaining term entered', data.terms.open_ended ? 'Open-ended interest-only' : data.terms.term + ' months'],
+            [loan.mortgage && !contractual ? 'Estimated remaining term' : 'Remaining term entered', data.terms.open_ended ? 'Open-ended interest-only' : data.terms.term + ' months'],
             ['Scheduled payments remaining', data.terms.open_ended ? 'Ongoing' : String(data.payment_count)],
             ['Total scheduled payments', precise.format(data.total_payment)],
-            ['Interest calculation', 'Monthly on the reducing balance'],
+            ['Interest calculation', contractual ? 'Interest is included in the outstanding contractual instalment balance' : 'Monthly on the reducing balance'],
           );
         else if (data.kind === 'sales_share')
           particulars.push(
@@ -404,10 +407,10 @@
           const historyRows = past
             .map(
               (r) =>
-                `<tr class="loan-recorded-payment"><th scope="row">${dateName(r.date)}<small>Recorded in ${loan.mortgage ? 'Monzo' : 'Xero'}${r.is_reconciled === true ? ' · reconciled' : ''}${paymentSourceLink(r) ? ' · ' + paymentSourceLink(r) : ''}</small></th><td>${precise.format(-r.amount)}</td><td>—</td><td>—</td><td>—</td>${extra ? `<td>${precise.format(-r.amount)}</td>` : ''}</tr>`,
+                `<tr class="loan-recorded-payment"><th scope="row">${dateName(r.date)}<small>Recorded in ${loan.mortgage ? esc(paymentBank) : 'Xero'}${r.is_reconciled === true ? ' · reconciled' : ''}${paymentSourceLink(r) ? ' · ' + paymentSourceLink(r) : ''}</small></th><td>${precise.format(-r.amount)}</td><td>—</td><td>—</td><td>—</td>${extra ? `<td>${precise.format(-r.amount)}</td>` : ''}</tr>`,
             )
             .join('');
-          table = `<thead><tr><th scope="col">Payment date</th><th scope="col">${extra ? 'Scheduled payment' : 'Payment'}</th><th scope="col">Interest</th><th scope="col">Capital</th><th scope="col">Closing balance</th>${extra ? '<th scope="col">Cashflow payment</th>' : ''}</tr></thead><tbody>${historyRows}${data.rows.map((r) => `<tr class="${r.model_principal ? 'loan-extra-principal' : ''}"><th scope="row">${dateName(r.date)}${r.model_principal ? `<small>${esc(r.note)}</small>` : loan.mortgage && Number.isFinite(r.rate) && r.rate !== data.terms.rate ? `<small>${r.rate}% annual</small>` : ''}</th><td>${precise.format(r.payment)}</td><td>${precise.format(r.interest)}</td><td>${precise.format(r.principal)}</td><td>${precise.format(r.closing)}</td>${extra ? `<td class="${Math.abs(r.forecast_cash - (r.expected_cash ?? r.payment)) > 0.005 ? 'schedule-exception' : ''}">${precise.format(r.forecast_cash)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</td>` : ''}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Future total</th><td>${precise.format(data.total_payment)}</td><td>${precise.format(data.total_interest)}</td><td>${precise.format(data.total_principal)}</td><td>${precise.format(data.ending_balance)}</td>${extra ? `<td>${precise.format(data.total_forecast_cash)}</td>` : ''}</tr></tfoot>`;
+          table = `<thead><tr><th scope="col">Payment date</th><th scope="col">${extra ? 'Scheduled payment' : 'Payment'}</th><th scope="col">${contractual ? 'Interest split' : 'Interest'}</th><th scope="col">${contractual ? 'Balance reduction' : 'Capital'}</th><th scope="col">Closing balance</th>${extra ? '<th scope="col">Cashflow payment</th>' : ''}</tr></thead><tbody>${historyRows}${data.rows.map((r) => `<tr class="${r.model_principal ? 'loan-extra-principal' : ''}"><th scope="row">${dateName(r.date)}${r.model_principal ? `<small>${esc(r.note)}</small>` : loan.mortgage && Number.isFinite(r.rate) && r.rate !== data.terms.rate ? `<small>${r.rate}% annual</small>` : ''}</th><td>${precise.format(r.payment)}</td><td>${contractual ? 'Included' : precise.format(r.interest)}</td><td>${precise.format(r.principal)}</td><td>${precise.format(r.closing)}</td>${extra ? `<td class="${Math.abs(r.forecast_cash - (r.expected_cash ?? r.payment)) > 0.005 ? 'schedule-exception' : ''}">${precise.format(r.forecast_cash)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</td>` : ''}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Future total</th><td>${precise.format(data.total_payment)}</td><td>${contractual ? 'Included' : precise.format(data.total_interest)}</td><td>${precise.format(data.total_principal)}</td><td>${precise.format(data.ending_balance)}</td>${extra ? `<td>${precise.format(data.total_forecast_cash)}</td>` : ''}</tr></tfoot>`;
         } else if (data.kind === 'sales_share') {
           table = `<thead><tr><th scope="col">Month</th><th scope="col">Eligible sales forecast</th><th scope="col">New collection</th><th scope="col">In transit</th><th scope="col">Total cash payment</th><th scope="col">Closing lender balance</th></tr></thead><tbody>${data.rows.map((r) => `<tr><th scope="row">${monthName(r.month)}</th><td>${precise.format(r.sales)}</td><td>${precise.format(r.remittance)}</td><td>${precise.format(r.pending)}</td><td>${precise.format(r.payment)}</td><td>${precise.format(r.closing)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row" colspan="2">Total remaining</th><td>${precise.format(data.total_remittance)}</td><td>${precise.format(data.total_pending)}</td><td>${precise.format(data.total_forecast_cash)}</td><td>${precise.format(data.ending_balance)}</td></tr></tfoot>`;
         } else {
@@ -426,17 +429,17 @@
         );
         const scheduleNote =
           data.kind === 'fixed'
-            ? data.terms.open_ended ? 'Interest-only payments continue indefinitely. The entered principal remains outstanding.' : 'Payments, interest and capital follow the saved repayment terms. The final payment is capped at the remaining balance.'
+            ? contractual ? 'Each repayment reduces the contractual instalment balance. HSBC reports an interest-inclusive balance and the remaining instalment count.' : data.terms.open_ended ? 'Interest-only payments continue indefinitely. The entered principal remains outstanding.' : 'Payments, interest and capital follow the saved repayment terms. The final payment is capped at the remaining balance.'
             : data.kind === 'sales_share'
               ? 'Collections change with forecast sales and stop when the lender balance is repaid. In-transit collections have already reduced the statement balance; they leave bank cash once.'
               : 'These payments follow the existing cashflow rule. Enter repayment terms to model interest, capital and a payoff date.';
         const history = data.history.length
-          ? `<details class="loan-payment-history"><summary>${loan.mortgage ? 'All payments recorded in Monzo' : 'Recent payments recorded in Xero'}</summary><div class="table-scroll"><table><thead><tr><th scope="col">${data.history[0].date ? 'Payment date' : 'Month'}</th><th scope="col">Cash movement</th></tr></thead><tbody>${data.history.map((h) => `<tr><th scope="row">${h.date ? dateName(h.date) : monthName(h.month)}</th><td>${precise.format(h.amount)}${paymentSourceLink(h) ? `<small>${paymentSourceLink(h)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`
+          ? `<details class="loan-payment-history"><summary>${loan.mortgage ? 'All payments recorded in ' + esc(paymentBank) : 'Recent payments recorded in Xero'}</summary><div class="table-scroll"><table><thead><tr><th scope="col">${data.history[0].date ? 'Payment date' : 'Month'}</th><th scope="col">Cash movement</th></tr></thead><tbody>${data.history.map((h) => `<tr><th scope="row">${h.date ? dateName(h.date) : monthName(h.month)}</th><td>${precise.format(h.amount)}${paymentSourceLink(h) ? `<small>${paymentSourceLink(h)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`
           : '';
         $('loan-detail-content').innerHTML =
           `${loanForecastNote(data.id)}${data.adjusted ? `<p class="loan-detail-basis">Canonical classification adjustment. Raw Xero balance for this separate loan: ${precise.format(data.raw_book_balance)}. The original signed director account remains visible in Loans.</p>` : ''}${bookWarning}<div class="loan-detail-metrics">${totals.join('')}</div><details class="loan-particulars-disclosure" ${matchMedia('(min-width:601px)').matches ? 'open' : ''}><summary>Loan particulars</summary><dl class="loan-particulars">${particulars.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details><div class="loan-schedule-heading"><h3>${data.kind === 'pattern' ? 'Forecast payments' : 'Repayment schedule'}</h3><span>${data.kind === 'pattern' ? (data.rule?.end ? 'Payments end ' + dateName(data.rule.end) : 'Forecast window only · end date not recorded') : data.rows.length ? monthName(data.rows[0].month) + ' – ' + monthName(data.rows.at(-1).month) : ''}</span></div><p class="loan-detail-basis">${esc(scheduleNote)}</p>${warning}${hasPayments ? `<div class="table-scroll loan-schedule-scroll" tabindex="0" aria-label="${esc(name)} repayment schedule"><table class="loan-schedule-table">${table}</table></div>` : '<p class="loan-schedule-empty">No future repayments are included for this account. Enter repayment terms or update its cashflow rule.</p>'}${history}`;
         $('loan-detail-content').insertAdjacentHTML('beforeend', renderResearchEvidence(loan));
-        $('edit-loan-detail').textContent = loan.mortgage ? (loan.mortgage.kind === 'family_loan' ? 'Edit loan terms' : 'Edit mortgage terms') :
+        $('edit-loan-detail').textContent = loan.mortgage ? (loan.mortgage.kind === 'family_loan' || loan.mortgage.kind === 'personal_loan' ? 'Edit loan terms' : 'Edit mortgage terms') :
           data.kind === 'pattern' ? 'Set repayment terms' : 'Edit repayment terms';
         if (!$('loan-detail-dialog').open) $('loan-detail-dialog').showModal();
       } catch (e) {
