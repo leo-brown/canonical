@@ -4919,6 +4919,22 @@ main {
   margin-top: 5px;
   padding: 8px 10px;
 }
+.ledger-search:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.ledger-search input {
+  display: block;
+  margin-top: 5px;
+  min-width: 210px;
+  min-height: 42px;
+  padding: 8px 10px;
+}
+.ledger-search button {
+  min-height: 42px;
+}
 .ledger-basis {
   font-size: 12px;
   color: var(--muted);

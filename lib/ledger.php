@@ -1,6 +1,6 @@
 <?php
 /** Read only a bank/month page from the private, derived transaction cache. */
-function cf_ledger_response(array $query): array
+function cf_ledger_response(array $query, string $search = ''): array
 {
     $index = cf_read('ledger-index.json');
     if (!$index) {
@@ -72,6 +72,7 @@ function cf_ledger_response(array $query): array
     ksort($monthSet);
     $rows = [];
     $count = 0;
+    $matches = 0;
     $total = 0;
     $income = 0;
     $paid = 0;
@@ -96,11 +97,16 @@ function cf_ledger_response(array $query): array
             strcmp($a['id'], $b['id']),
         );
         foreach ($bucket as $r) {
-            if ($count >= $offset && count($rows) < $limit) {
-                $rows[] = $r;
-            }
             $count++;
             $total += $r['amount'];
+            $matched = $search === '' || cf_ledger_matches($r, $search);
+            if ($matched) {
+                if ($matches >= $offset && count($rows) < $limit) {
+                    if ($search !== '') $r['running_balance'] = round($opening + $total, 2);
+                    $rows[] = $r;
+                }
+                $matches++;
+            }
             if ($bank !== 'all' || empty($r['internal_transfer'])) {
                 if ($r['amount'] > 0) {
                     $income += $r['amount'];
@@ -142,8 +148,34 @@ function cf_ledger_response(array $query): array
         'range_paid' => round($paid, 2),
         'count' => $count,
         'offset' => $offset,
-        'has_more' => $offset + count($rows) < $count,
+        'has_more' => $offset + count($rows) < $matches,
+        ...($search !== '' ? ['filtered' => true, 'match_count' => $matches] : []),
         'transactions' => $rows,
         'observation' => $observation,
     ];
+}
+
+/** Search visible recorded transaction fields without changing statement totals. */
+function cf_ledger_matches(array $row, string $search): bool
+{
+    $fields = ['date', 'description', 'reference', 'category', 'bank_name', 'source', 'note'];
+    $text = implode(' ', array_map(fn($key) => (string) ($row[$key] ?? ''), $fields));
+    $text .= ' ' . str_replace('_', ' ', (string) ($row['category'] ?? ''));
+    return function_exists('mb_stripos') ? mb_stripos($text, $search, 0, 'UTF-8') !== false : stripos($text, $search) !== false;
+}
+
+function cf_ledger_search(): void
+{
+    // Use a POST body so payee and reference searches stay out of access-log URLs.
+    $raw = file_get_contents('php://input', false, null, 0, 8193);
+    $query = json_decode($raw, true);
+    $search = $query['search'] ?? null;
+    if (strlen($raw) > 8192 || !is_array($query) || !is_string($search) || !preg_match('/^.{1,100}$/usD', trim($search))) {
+        cf_json(['error' => 'Enter a transaction search of up to 100 characters.'], 422);
+    }
+    try {
+        cf_json(cf_ledger_response($query, trim($search)));
+    } catch (InvalidArgumentException $error) {
+        cf_json(['error' => $error->getMessage()], 422);
+    }
 }

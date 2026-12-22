@@ -159,6 +159,9 @@ function cf_api_get(string $api): void
 function cf_api_post(string $api): void
 {
     switch ($api) {
+        case 'ledger':
+            cf_ledger_search();
+            break;
         case 'forecast-export':
             require_once __DIR__ . '/forecast-export.php';
             cf_export_forecast();

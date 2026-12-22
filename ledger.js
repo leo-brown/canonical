@@ -419,7 +419,7 @@
       futurePaid = projected.paid;
     const offsetOpening = data.offset_opening ?? opening;
     let cash = cents(data.offset ? offsetOpening : opening);
-    const rows = [...events, ...actual, ...(data.has_more ? [] : future)]
+    const rows = [...events, ...actual, ...(data.has_more || data.filtered ? [] : future)]
       .sort(
         (a, b) =>
           a.date.localeCompare(b.date) ||
@@ -430,7 +430,9 @@
               : (a.created && b.created ? Date.parse(a.created) - Date.parse(b.created) : (b.amount > 0) - (a.amount > 0)) || a.id.localeCompare(b.id)),
       )
       .map((r) => {
-        cash += cents(r.amount);
+        cash = data.filtered && Number.isFinite(r.running_balance)
+          ? cents(r.running_balance)
+          : cash + cents(r.amount);
         return { ...r, balance: cash / 100, book_balance: cash / 100 };
       });
     const income =

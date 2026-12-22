@@ -111,6 +111,41 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(savings['transactions'][0]['amount'],50)
         self.assertEqual(checking['transactions'][0]['source_id'],savings['transactions'][0]['source_id'])
 
+    def test_ledger_search_preserves_full_period_totals_and_running_balance(self):
+        import hashlib
+        import ledger
+        rows = [
+            {'id': 'one', 'date': '2025-01-01', 'amount': 100, 'description': 'Salary'},
+            {'id': 'two', 'date': '2025-01-02', 'amount': -20, 'description': 'Café'},
+            {'id': 'three', 'date': '2025-01-03', 'amount': -30, 'description': 'Groceries'},
+            {'id': 'four', 'date': '2025-01-04', 'amount': -10, 'description': 'Café'},
+        ]
+        ledger.publish_ledger(self.work/'data', {
+            'as_of': '2025-01-20', 'xero_updated': '2025-01-20T12:00:00Z',
+            'accounts': [{'id': 'checking', 'name': 'Checking', 'current': True, 'balance': 240,
+                          'key': hashlib.sha256(b'checking').hexdigest()[:24], 'opening': 200,
+                          'months': {'2025-01': {'count': 4, 'opening': 200, 'closing': 240, 'amount': 40}},
+                          'rows': {'2025-01': rows}}],
+        })
+        query = {'bank': 'all', 'from': '2025-01-01', 'to': '2025-01-20', 'search': 'Café', 'limit': 1}
+        status, first = self.request('ledger', query)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(first['count'], 4)
+        self.assertEqual(first['match_count'], 2)
+        self.assertEqual(first['range_income'], 100)
+        self.assertEqual(first['range_paid'], 60)
+        self.assertEqual(first['transactions'][0]['id'], 'two')
+        self.assertEqual(first['transactions'][0]['running_balance'], 280)
+        self.assertTrue(first['has_more'])
+        _, second = self.request('ledger', {**query, 'offset': 1})
+        self.assertEqual(second['transactions'][0]['id'], 'four')
+        self.assertEqual(second['transactions'][0]['running_balance'], 240)
+        self.assertFalse(second['has_more'])
+        _, none = self.request('ledger', {**query, 'search': 'missing'})
+        self.assertEqual(none['match_count'], 0)
+        self.assertEqual(none['range_total'], 40)
+        self.assertEqual(self.request('ledger', {**query, 'search': 'x' * 101})[0], 422)
+
     def test_temporary_monzo_token_is_write_only_and_queues_import(self):
         _, public = self.request('settings')
         payload={'revision':public['revision'],'company_name':'Example workspace', 'modules':{'monzo':{'enabled':True}},

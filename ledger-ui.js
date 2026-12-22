@@ -8,6 +8,7 @@
         monzoDefaultPending = saved.cashBasis !== 'monzo-v1',
         limit = 200,
         key = '',
+        search = '',
         data = null,
         token = 0,
         statement = null;
@@ -84,6 +85,7 @@
             : '') +
           (monzo ? 'All cash accounts matches the graph. Select an individual bank account to view its own transactions and balance. Forecast cash is assigned to the main account selected in Settings.' : 'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.') +
           (monzo && data.from && data.from > model.months[0] + '-01' && statement.history ? ' Recorded history begins ' + dateName(data.from) + '.' : '') +
+          (data.filtered ? ' Search shows matching recorded transactions. Summary totals and balances reflect the full statement period.' : '') +
           (model.equityInfo
             ? ' The full equity receipt is included in bank cash; growth allocations are tracked separately.'
             : '');
@@ -130,15 +132,16 @@
             })
             .join('');
         $('ledger-table').innerHTML =
-          `<caption>${esc(all ? 'All cash accounts' : current.name)} · ${dateName(statement.from)} – ${dateName(statement.last)}${monzo ? '' : ' · VAT included'}</caption><thead><tr><th>Date</th><th>Transaction</th><th>Source</th><th>Money in</th><th>Money out</th><th>Balance</th></tr></thead><tbody><tr class="ledger-opening"><td>${dateName(statement.observed ? actuals.as_of : statement.from)}</td><th scope="row">${esc(openingLabel)}${openingBreakdown ? `<small>${esc(openingBreakdown)}</small>${monzo ? '' : '<small>Direct Debit holdings are customer receipts already recorded in Xero. Payout to the main account transfers this cash; it does not add it again.</small>'}` : ''}</th><td></td><td></td><td></td><td><strong>${money(statement.opening)}</strong></td></tr>${cells || '<tr><td colspan="6">No movements in this period.</td></tr>'}</tbody>`;
+          `<caption>${esc(all ? 'All cash accounts' : current.name)} · ${dateName(statement.from)} – ${dateName(statement.last)}${monzo ? '' : ' · VAT included'}</caption><thead><tr><th>Date</th><th>Transaction</th><th>Source</th><th>Money in</th><th>Money out</th><th>Balance</th></tr></thead><tbody><tr class="ledger-opening"><td>${dateName(statement.observed ? actuals.as_of : statement.from)}</td><th scope="row">${esc(openingLabel)}${openingBreakdown ? `<small>${esc(openingBreakdown)}</small>${monzo ? '' : '<small>Direct Debit holdings are customer receipts already recorded in Xero. Payout to the main account transfers this cash; it does not add it again.</small>'}` : ''}</th><td></td><td></td><td></td><td><strong>${money(statement.opening)}</strong></td></tr>${cells || `<tr><td colspan="6">${data.filtered ? 'No recorded transactions match your search.' : 'No movements in this period.'}</td></tr>`}</tbody>`;
         const more = data.has_more || statement.rows.length > limit;
         $('ledger-more').hidden = !more;
         $('ledger-more').textContent =
           data.has_more && shown.length >= statement.rows.length
             ? 'Load next recorded transactions'
             : 'Show more transactions';
-        $('ledger-count').textContent =
-          shown.length.toLocaleString('en-GB') +
+        $('ledger-count').textContent = data.filtered
+          ? `${shown.length.toLocaleString('en-GB')} of ${data.match_count.toLocaleString('en-GB')} matching recorded transactions (${data.count.toLocaleString('en-GB')} in period)`
+          : shown.length.toLocaleString('en-GB') +
           ' statement lines shown' +
           (data.has_more
             ? ' · more recorded transactions available'
@@ -161,9 +164,16 @@
           first = s.model.months[0] + '-01',
           to = CashflowRules.dayInMonth(s.model.months.at(-1), 31),
           past = to <= s.actuals.as_of,
+          history = (includeActual && first <= s.actuals.as_of) || past,
           coverage = s.actuals.provider === 'monzo'
             ? (bank === 'all' ? s.actuals.monzo_history_from : s.actuals.account_cash_history?.[bank]?.from)
             : null;
+        $('ledger-search-form').hidden = !history;
+        if (!history) {
+          search = '';
+          $('ledger-search').value = '';
+        }
+        $('ledger-clear-search').hidden = !search;
         if (coverage && (includeActual || past) && to < coverage) {
           const selector = $('ledger-bank');
           selector.replaceChildren(new Option('All cash accounts', 'all'));
@@ -174,6 +184,7 @@
           $('ledger-summary').replaceChildren();
           $('ledger-table').replaceChildren();
           $('ledger-more').hidden = true;
+          $('ledger-count').textContent = '';
           data = null;
           key = '';
           return;
@@ -181,12 +192,12 @@
         const from = includeActual || past
           ? (coverage && coverage > first ? coverage : first)
           : first > s.actuals.as_of ? first : CanonicalCashTiming.add(s.actuals.as_of, 1);
-        const nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
+        const nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, search].join('|');
         try {
           if (nextKey !== key || !data || more) {
             $('ledger-status').textContent = 'Loading cached bank transactions…';
             const offset = more ? data.transactions.length : 0,
-              response = await api(
+              response = search ? await api('ledger', { bank, from, to, offset, limit: 200, search }) : await api(
                 'ledger&bank=' +
                   encodeURIComponent(bank) +
                   '&from=' +
@@ -214,7 +225,7 @@
               };
             else data = response;
             bank = response.bank;
-            key = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
+            key = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, search].join('|');
           }
           draw();
           remember();
@@ -239,6 +250,18 @@
       };
       $('ledger-actuals').onchange = () => {
         includeActual = $('ledger-actuals').checked;
+        limit = 200;
+        render();
+      };
+      $('ledger-search-form').onsubmit = (event) => {
+        event.preventDefault();
+        search = $('ledger-search').value.trim();
+        limit = 200;
+        render();
+      };
+      $('ledger-clear-search').onclick = () => {
+        $('ledger-search').value = '';
+        search = '';
         limit = 200;
         render();
       };

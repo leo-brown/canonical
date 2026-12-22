@@ -9,6 +9,7 @@ These changes build on canonical commit `0bdcaf1`. The Monzo provider is optiona
 - `ledger-index.json` retains its existing generation, accounts, month buckets and date fields. Monzo accounts may additionally carry `coverage_start`. Ledger API responses add the requested `from` date.
 - The Monzo OAuth token, optional temporary Playground token (`monzo-playground.json`), discovered accounts and per-account transaction caches remain private files in `storage.data_dir`. Transaction IDs deduplicate repeated imports. Each account has its own history and statement.
 - Personal Monzo API snapshots include `workspace_preset: "personal"`. Their cashflow shows account-named closing balances and the graph offers individual balance controls. All projected cash changes go to the selected main account, matching the existing individual Ledger forecast. Unknown older account balances are shown as blank.
+- Ledger search uses a read-only, CSRF-protected POST to the existing `ledger` API. It returns matching recorded rows with their full-statement running balances. Date-range totals and existing GET responses retain the same contract.
 - XLSX exports support multiple closing balance rows and missing balance cells. The export protocol remains version 1. Business/Xero exports continue to contain their usual opening and combined closing cash rows.
 
 ## Deploy to an existing business installation

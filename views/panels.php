@@ -80,7 +80,10 @@ if (!defined('CASHFLOW_ROOT')) {
         ></label
       ><label class="model-switch"
         ><input id="ledger-actuals" type="checkbox" />Include recorded transactions</label
-      ></div
+      ><form id="ledger-search-form" class="ledger-search" hidden>
+        <label>Search recorded transactions<input type="search" id="ledger-search" maxlength="100" placeholder="Payee, category or reference" /></label>
+        <button type="submit">Search</button><button type="button" id="ledger-clear-search" hidden>Clear</button>
+      </form></div
     ></div
   ><p id="ledger-monzo-setup" class="ledger-basis" hidden>To view recorded bank transactions, <a href="<?php echo htmlspecialchars(cf_base_path() . '/settings.php#monzo-settings', ENT_QUOTES, 'UTF-8'); ?>">connect Monzo in Settings</a> and approve access in the Monzo app.</p
   ><p id="ledger-basis" class="ledger-basis"></p
