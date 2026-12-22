@@ -1,0 +1,93 @@
+.director-pay-form {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  margin-block: 16px;
+  display: grid;
+  gap: 16px;
+}
+.director-pay-switches {
+  display: flex;
+  gap: 14px 28px;
+  flex-wrap: wrap;
+}
+.director-pay-fields,
+.director-stage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.director-pay-fields label,
+.director-stage label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+}
+.director-pay-form input {
+  width: 100%;
+  min-width: 0;
+}
+.director-pay-form input[type='checkbox'] {
+  width: auto;
+}
+.director-pay-form details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.director-pay-form details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.director-stage {
+  margin-bottom: 12px;
+}
+.director-pay-output table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.director-pay-output th,
+.director-pay-output td {
+  padding: 10px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.director-pay-output th:first-child {
+  text-align: left;
+}
+.director-pay-output small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.director-pay-output h3 {
+  margin-top: 22px;
+}
+.director-pay-mode {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+.director-pay-form .editor-actions {
+  margin-top: 0;
+}
+.director-pay-notes {
+  max-width: 80ch;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.director-pay-notes a {
+  color: inherit;
+}
+.director-pay-output .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.director-pay-models {
+  margin-top: 24px;
+}

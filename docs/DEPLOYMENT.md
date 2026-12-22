@@ -1,0 +1,37 @@
+# Deployment
+
+## Initialize private storage
+
+Run `tools/init.py` as described in the README. Configuration and data paths must be outside the checkout and webroot. Supply `--base-path /canonical` if the app is served from a subdirectory; the default is a dedicated hostname/root path.
+
+The initializer creates a zero-balance workspace with no transactions or scenarios and both provider modules disabled. It never imports data or contacts a provider. Keep the application files read-only to the web process. Give the web process and worker shared access to private settings/data through a dedicated group: directories `2770`, configuration/data files `0640`. Keep the raw Xero cache worker-owned where possible.
+
+Set `CANONICAL_CONFIG_FILE` in both the web-server and worker environments. The example is `config/canonical.example.json`; secrets and real mappings belong only in the private copy.
+
+## Web server
+
+Use HTTPS and web-server-verified HTTP Basic authentication. Configure `AuthUserFile` outside the webroot. PHP accepts Apache's verified `REMOTE_USER`/`AUTH_TYPE` over HTTPS, or explicitly configured trusted IPv4 networks. The default trusted-network list is empty.
+
+The included `.htaccess` prevents direct downloads of helper source, private file types and dotfiles. It does not create an authentication account. For another server, reproduce those restrictions and verified authentication.
+
+`CASHFLOW_LOCAL_PREVIEW=1` is a development exception for PHP's CLI server on `127.0.0.1` only. Use `tools/dev-router.php` to preserve private-path restrictions in the CLI preview. Bind local previews to loopback; do not use that flag as a production authentication policy.
+
+## Modules and workers
+
+Enable and configure optional providers in Settings. Xero requires a Custom Connection client ID and secret. Plexus requires an HTTPS base URL, key and account scope. No provider settings are included in a new installation.
+
+Run the dispatcher once per minute with the same private configuration:
+
+```cron
+* * * * * CANONICAL_CONFIG_FILE=/private/canonical/config.json /usr/bin/python3 /opt/canonical/lib/refresh.py
+```
+
+Inactive or incomplete modules exit without provider requests. Active Xero refreshes use 08:00 and 18:00 Europe/London slots, locking, call budgets and resumable cooldowns. Plexus is an explicit manual refresh. An initial Xero import must be requested from the dashboard; settings saves never fetch data.
+
+The Python standard library supplies runtime dependencies. Install timezone data where the operating system does not provide it.
+
+## Updating and backups
+
+Update source from Git and run `python3 tools/check.py` before deployment. Never copy private data into the repository to move an installation. Back up the private configuration, state, cache and evidence separately, with suitable access controls.
+
+Build distributable code with `python3 tools/build-release.py /private/builds/canonical.zip`. The manifest contains source checksums; no deployment settings, imported financial records or proprietary font files are packaged. The UI uses system fonts.

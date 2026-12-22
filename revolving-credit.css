@@ -1,0 +1,172 @@
+/* Scope facility controls to the editor; retain the shared borrowing buttons. */
+.facility-dialog {
+  width: min(1100px, calc(100% - 32px));
+  max-width: none;
+}
+.facility-dialog .sales-model-note {
+  margin: 12px 0;
+}
+.facility-dialog h3 {
+  margin-top: 18px;
+}
+.facility-rate-presets {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.facility-rate-presets button {
+  font-size: 0.875rem;
+  padding: 5px 12px;
+}
+.facility-optional {
+  margin: 18px 0;
+}
+.facility-optional > summary,
+.facility-monthly > summary {
+  cursor: pointer;
+  font-weight: 400;
+}
+.facility-optional .financing-editor-fields {
+  margin-top: 12px;
+}
+.facility-strategy {
+  display: flex;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 18px 0;
+}
+.facility-strategy legend {
+  font-size: 1rem;
+  font-weight: 400;
+  padding: 0 6px;
+}
+.facility-strategy label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.facility-strategy input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.facility-dialog .loan-schedule-heading {
+  margin-top: 20px;
+}
+.facility-dialog .loan-schedule-heading h3 {
+  margin: 0;
+}
+.facility-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.facility-month-actions {
+  display: flex;
+  gap: 5px;
+  white-space: nowrap;
+}
+.facility-month-actions button {
+  font-size: 0.8125rem;
+  padding: 5px 8px;
+  min-height: 30px;
+}
+.facility-monthly .loan-schedule-scroll th:first-child {
+  min-width: 100px;
+}
+.facility-dialog #facility-schedule-note:empty {
+  display: none;
+}
+.facility-transactions input,
+.facility-transactions select {
+  font-size: 0.9375rem;
+  min-height: 40px;
+  padding: 7px 10px;
+}
+.facility-transactions th:first-child {
+  min-width: 155px;
+}
+.facility-transactions td:nth-child(2) {
+  min-width: 145px;
+}
+.facility-transactions td:nth-child(3) {
+  min-width: 130px;
+}
+.facility-comparison {
+  margin-top: 12px;
+}
+.facility-comparison tbody tr:nth-child(3) {
+  font-weight: 400;
+  background: #edf4e8;
+}
+.facility-saving {
+  margin: 12px 0 18px;
+  font-weight: 400;
+}
+.facility-monthly .table-scroll {
+  margin-top: 12px;
+}
+.facility-dialog .error {
+  margin: 16px 0;
+}
+.facility-dialog .editor-actions {
+  margin-top: 20px;
+}
+@media (max-width: 700px) {
+  .facility-dialog {
+    width: calc(100% - 16px);
+    padding: 18px;
+  }
+  .facility-dialog .financing-editor-fields {
+    grid-template-columns: 1fr;
+  }
+  .facility-strategy {
+    gap: 12px;
+  }
+  .facility-dialog table {
+    font-size: 0.875rem;
+  }
+}
+
+.borrowing-editor-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  margin: 16px 0 22px;
+}
+.borrowing-editor-tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+  color: var(--muted);
+}
+.borrowing-editor-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 400;
+}
+.financing-model-dialog .editor-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  z-index: 2;
+}
+.financing-model-dialog [role='tabpanel'] {
+  min-width: 0;
+}
+.financing-model-dialog textarea {
+  width: 100%;
+  font: inherit;
+  border: 1px solid #96aa9e;
+  border-radius: 5px;
+  padding: 10px 12px;
+}

@@ -1,0 +1,71 @@
+/* One stable palette connects borrowing scenarios to their outstanding balances. */
+.financing-model-button-group {
+  border-color: var(--model-border, #a5b8aa);
+}
+.financing-model-button-group.is-active {
+  background: var(--model-background, #f0e8f8);
+  border-color: var(--model-border, #b49bcf);
+}
+.financing-model-toggle > span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 5px;
+  background: var(--model-stroke, #8b66b2);
+  vertical-align: 1px;
+}
+.financing-model-toggle > small {
+  padding-left: 12px;
+}
+.financing-model-edit {
+  border-left-color: var(--model-border, #b49bcf);
+  color: var(--model-stroke, #8b66b2);
+}
+
+/* Model curves are a principal breakdown of the red total, using the same colours as their buttons. */
+.analysis-model-line {
+  stroke-width: 2;
+}
+.analysis-model-dot {
+  stroke-width: 2;
+}
+.analysis-legend {
+  row-gap: 8px;
+}
+.analysis-tooltip.has-models > div:not(.analysis-tooltip-events) {
+  margin-top: 5px;
+}
+.analysis-tooltip.has-models .analysis-tooltip-events {
+  margin-top: 6px;
+  padding-top: 5px;
+  line-height: 1.2;
+}
+/* Keep six full amounts beside the active month on mobile without a tall overlay. */
+.analysis-tooltip.has-models.is-narrow {
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+.analysis-tooltip.has-models.is-narrow > strong {
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.analysis-tooltip.has-models.is-narrow > div:not(.analysis-tooltip-events) {
+  gap: 1px;
+  margin-top: 4px;
+  line-height: 1.1;
+}
+.analysis-tooltip.has-models.is-narrow .analysis-key {
+  gap: 5px;
+  line-height: 1.1;
+}
+.analysis-tooltip.has-models.is-narrow .analysis-key::before {
+  width: 10px;
+  flex: none;
+}
+.analysis-tooltip.has-models.is-narrow > div:not(.analysis-tooltip-events) > b {
+  padding-left: 15px;
+  line-height: 1.1;
+}

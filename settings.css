@@ -1,0 +1,49 @@
+.settings-page {
+  max-width: 1000px;
+  margin: auto;
+}
+.settings-page h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  margin-bottom: 12px;
+}
+.settings-page fieldset {
+  padding: 0;
+  border: 0;
+}
+.settings-card {
+  background: white;
+  border: 1px solid #d0ded6;
+  border-radius: 14px;
+  padding: clamp(18px, 3vw, 30px);
+  margin: 22px 0;
+}
+.settings-card h2 {
+  margin: 0 0 14px;
+}
+.settings-card p {
+  margin: 8px 0 18px;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 20px;
+}
+.settings-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-card small {
+  font-size: 13px;
+  color: #547165;
+}
+.settings-card dd {
+  margin: 4px 0 16px;
+  overflow-wrap: anywhere;
+}
+.settings-card dt {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.module-toggle { display: flex; align-items: center; gap: .6rem; margin: 1rem 0; }
+.module-toggle input { width: auto; }

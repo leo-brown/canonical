@@ -1,0 +1,8 @@
+Options -Indexes
+DirectoryIndex index.php
+RewriteEngine On
+RewriteRule ^(?:lib|tests|views|integrations|tools|config|docs)(?:/|$) - [F,END]
+RewriteRule (^|/)\. - [F,END]
+<FilesMatch "(?i)\.(?:json|md|py|sqlite3?|ini|key|env|log|zip)$">
+Require all denied
+</FilesMatch>

@@ -1,0 +1,235 @@
+/** Bank statement UI; cached actuals load only when Ledger is opened. */
+(function (root) {
+  'use strict';
+  root.CanonicalLedgerUI = {
+    create({ $, api, esc, money, precise, dateName, getState, remember, saved = {} }) {
+      let bank = saved.cashBasis === 'xero-v1' ? saved.bank || 'all' : 'all',
+        includeActual = saved.includeActual === true,
+        limit = 200,
+        key = '',
+        data = null,
+        token = 0,
+        statement = null;
+      const preferences = () => ({ bank, includeActual, cashBasis: 'xero-v1' });
+      function draw() {
+        const { actuals, plan, model } = getState();
+        if (!data) return;
+        statement = CanonicalLedger.statement(actuals, plan, model, data, { includeActual });
+        const current = data.accounts.find((a) => a.id === data.bank),
+          all = data.bank === 'all',
+          main = CanonicalLedger.primaryBank(actuals, data.accounts),
+          dd = data.accounts.find((a) => a.name === 'Direct Debit - GBP'),
+          past = statement.last <= actuals.as_of,
+          projected = statement.projectedBookClosing,
+          projectedOpening = !statement.history && model.months[0] + '-01' > actuals.as_of,
+          scope = all ? 'all cash accounts' : current.name,
+          openingLabel = (projectedOpening ? 'Projected opening' : 'Opening balance') + ' · ' + scope,
+          openingBreakdown = all && !statement.history && !projectedOpening
+            ? data.accounts.filter((a) => a.current).map((a) =>
+                (a.name === 'Direct Debit - GBP' ? 'Direct Debit holding account' : a.name) + ': ' + money(a.balance),
+              ).join(' · ')
+            : '';
+        const settlement = CanonicalLedger.directDebitSettlements(actuals, dd),
+          pack = actuals.direct_debit_settlements,
+          validPack = pack?.as_of === actuals.as_of;
+        $('ledger-dd-source').hidden =
+          !validPack || !(all || current.id === main.id || current.id === dd?.id);
+        if (validPack) {
+          const invoices = (actuals.recurring_sales?.all_open_invoices || [])
+            .filter((x) => x.recurring && x.date?.slice(0, 7) === actuals.as_of.slice(0, 7))
+            .reduce((sum, x) => sum + x.amount, 0);
+          $('ledger-dd-detail').textContent =
+            'Xero invoice terms determine collection timing; the normal saved payout day remains an estimate. Payouts follow collection by two England and Wales business days. ' +
+            (Number.isFinite(settlement.reported_pending)
+              ? 'GoCardless pending, reported ' +
+                dateName(pack.as_of) +
+                ': ' +
+                money(settlement.reported_pending) +
+                '. Open recurring Xero invoices: ' +
+                money(invoices) +
+                '. Pending GoCardless payments can already be recorded in the Xero holding account, so these totals are not directly comparable. '
+              : '') +
+            (Number.isFinite(settlement.reported_confirmed) ? 'GoCardless confirmed funds: ' + money(settlement.reported_confirmed) + '. ' : '') +
+            (pack.basis ? pack.basis + ' ' : '') +
+            'Payouts from recorded holding-account cash are transfers, not additional income. ' +
+            money(settlement.unassigned) +
+            ' of the holding balance remains unassigned.';
+        }
+        $('ledger-bank').innerHTML =
+          '<option value="all">All cash accounts · matches graph</option>' +
+          data.accounts
+            .map(
+              (a) =>
+                `<option value="${esc(a.id)}" ${a.id === bank ? 'selected' : ''}>${esc(a.name)}${a.current ? '' : ' · historical'}</option>`,
+            )
+            .join('');
+        $('ledger-bank').value = bank;
+        $('ledger-actuals').checked = includeActual || past;
+        $('ledger-actuals').disabled = past;
+        $('ledger-basis').textContent =
+          (all ? 'All cash accounts' : current.name) +
+          ' · Recorded balance ' +
+          precise.format(data.balance) +
+          ' at ' +
+          dateName(data.as_of) +
+          '. ' +
+          (statement.observed
+            ? 'Reported balance ' +
+              precise.format(statement.reportedOpening) +
+              '; the ' +
+              precise.format(statement.reconciliation) +
+              ' difference is for comparison only; projections use Xero book cash. '
+            : '') +
+          'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.' +
+          (model.equityInfo
+            ? ' The full equity receipt is included in bank cash; growth allocations are tracked separately.'
+            : '');
+        $('ledger-summary').innerHTML = [
+          [projectedOpening ? 'Projected opening · ' + scope : 'Opening · ' + scope, statement.opening],
+          ['Money in', statement.income],
+          ['Money out', -statement.paid],
+          ...(statement.reconciliation ? [['Difference to Xero', statement.reconciliation]] : []),
+          [
+            (past ? 'Closing' : 'Projected closing') + ' · ' + scope + ' · ' + dateName(statement.last),
+            projected,
+          ],
+          ...(statement.observed ? [['Reported balance · comparison only', statement.reportedOpening]] : []),
+        ]
+          .map(
+            ([label, value]) =>
+              `<div><span>${esc(label)}</span><strong class="${value < 0 ? 'negative' : ''}">${money(value)}</strong></div>`,
+          )
+          .join('');
+        const shown = statement.rows.slice(0, limit),
+          cells = shown
+            .map((r) => {
+              const action = r.bill_id
+                ? `data-bill="${esc(r.bill_id)}"`
+                : r.model_id
+                  ? `data-financing-model="${esc(r.model_id)}"`
+                  : r.rule_id
+                    ? `data-rule="${esc(r.rule_id)}"`
+                    : '';
+              const description = action
+                ? `<button type="button" class="ledger-description" ${action}>${esc(r.description)}</button>`
+                : esc(r.description);
+              const note =
+                r.note ||
+                (r.forecast
+                  ? 'Expected cash movement from the saved forecast.'
+                  : r.reconciled === false
+                    ? 'Recorded in Xero; not marked reconciled.'
+                    : 'Recorded in Xero.');
+              const source = r.invoice_id
+                ? `<a href="https://go.xero.com/${r.invoice_type === 'ACCREC' ? 'AccountsReceivable' : 'AccountsPayable'}/View.aspx?InvoiceID=${encodeURIComponent(r.invoice_id)}" target="_blank" rel="noopener">${esc(r.reference || 'Xero invoice')}</a>`
+                : esc(r.reference || '');
+              return `<tr class="${r.reconciliation ? 'ledger-reconciliation' : r.forecast ? 'ledger-forecast' : ''}" title="${esc(note + ' Amount ' + precise.format(r.amount))}"><td>${dateName(r.overdue_planned ? r.planned_date : r.date)}${r.overdue_planned ? `<small>Unpaid · projected ${dateName(r.date)}</small>` : r.planned_date && r.planned_date !== r.date ? `<small>Planned ${dateName(r.planned_date)}</small>` : ''}</td><th scope="row">${description}${source ? `<small>${source}</small>` : ''}${all && r.bank_name ? `<small>${esc(r.bank_name)}</small>` : ''}${r.reconciliation ? `<small>Difference to Xero ${(r.adjustment > 0 ? '+' : '') + precise.format(r.adjustment)} · comparison only.</small>` : ''}</th><td><span class="ledger-kind">${esc(r.kind)}</span></td><td class="ledger-in">${r.amount > 0 && !r.reconciliation ? money(r.amount) : '—'}</td><td class="negative">${r.amount < 0 && !r.reconciliation ? money(-r.amount) : '—'}</td><td class="${r.balance < 0 ? 'negative' : ''}"><strong>${money(r.balance)}</strong></td></tr>`;
+            })
+            .join('');
+        $('ledger-table').innerHTML =
+          `<caption>${esc(all ? 'All cash accounts' : current.name)} · ${dateName(statement.from)} – ${dateName(statement.last)} · VAT included</caption><thead><tr><th>Date</th><th>Transaction</th><th>Source</th><th>Money in</th><th>Money out</th><th>Balance</th></tr></thead><tbody><tr class="ledger-opening"><td>${dateName(statement.observed ? actuals.as_of : statement.from)}</td><th scope="row">${esc(openingLabel)}${openingBreakdown ? `<small>${esc(openingBreakdown)}</small><small>Direct Debit holdings are customer receipts already recorded in Xero. Payout to the main account transfers this cash; it does not add it again.</small>` : ''}</th><td></td><td></td><td></td><td><strong>${money(statement.opening)}</strong></td></tr>${cells || '<tr><td colspan="6">No movements in this period.</td></tr>'}</tbody>`;
+        const more = data.has_more || statement.rows.length > limit;
+        $('ledger-more').hidden = !more;
+        $('ledger-more').textContent =
+          data.has_more && shown.length >= statement.rows.length
+            ? 'Load next recorded transactions'
+            : 'Show more transactions';
+        $('ledger-count').textContent =
+          shown.length.toLocaleString('en-GB') +
+          ' statement lines shown' +
+          (data.has_more
+            ? ' · more recorded transactions available'
+            : statement.rows.length > limit
+              ? ' of ' + statement.rows.length.toLocaleString('en-GB')
+              : '');
+        $('ledger-retry').hidden = true;
+        $('ledger-status').textContent = '';
+        $('ledger-status').classList.remove('error');
+      }
+      async function render(more = false) {
+        const s = getState();
+        if (!s.model) return;
+        const run = ++token,
+          first = s.model.months[0] + '-01',
+          to = CashflowRules.dayInMonth(s.model.months.at(-1), 31),
+          past = to <= s.actuals.as_of,
+          from =
+            includeActual || past
+              ? first
+              : first > s.actuals.as_of
+                ? first
+                : CanonicalCashTiming.add(s.actuals.as_of, 1),
+          nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
+        try {
+          if (nextKey !== key || !data || more) {
+            $('ledger-status').textContent = 'Loading cached Xero transactions…';
+            const offset = more ? data.transactions.length : 0,
+              response = await api(
+                'ledger&bank=' +
+                  encodeURIComponent(bank) +
+                  '&from=' +
+                  from +
+                  '&to=' +
+                  to +
+                  '&offset=' +
+                  offset +
+                  '&limit=200',
+              );
+            if (run !== token || getState().model !== s.model) return;
+            if (
+              response.as_of !== s.actuals.as_of ||
+              response.xero_updated !== (s.actuals.import_completed_at || s.actuals.data_updated_at)
+            )
+              throw Error(
+                'The ledger cache is catching up with the Xero snapshot. Try Ledger again shortly.',
+              );
+            if (more)
+              data = {
+                ...response,
+                offset: 0,
+                opening: data.opening,
+                transactions: [...data.transactions, ...response.transactions],
+              };
+            else data = response;
+            bank = response.bank;
+            key = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
+          }
+          draw();
+          remember();
+        } catch (e) {
+          if (run !== token) return;
+          if (!more && bank !== 'all' && e.message === 'Unknown cash account.') {
+            bank = 'all';
+            key = '';
+            data = null;
+            return render();
+          }
+          $('ledger-retry').hidden = false;
+          $('ledger-status').textContent = e.message;
+          $('ledger-status').classList.add('error');
+        }
+      }
+      $('ledger-retry').onclick = () => render();
+      $('ledger-bank').onchange = () => {
+        bank = $('ledger-bank').value;
+        limit = 200;
+        render();
+      };
+      $('ledger-actuals').onchange = () => {
+        includeActual = $('ledger-actuals').checked;
+        limit = 200;
+        render();
+      };
+      $('ledger-more').onclick = () => {
+        if (data?.has_more && limit >= statement.rows.length) {
+          limit += 200;
+          render(true);
+        } else {
+          limit += 200;
+          draw();
+        }
+      };
+      return { render, preferences };
+    },
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

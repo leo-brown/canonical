@@ -1,0 +1,21 @@
+{
+  "roots": {
+    "sales": "Income",
+    "cogs": "Cost of sales",
+    "operating": "Operating expenses",
+    "people_tax": "Payroll & taxes",
+    "capex": "Capital expenditure",
+    "financing": "Financing",
+    "other": "Other"
+  },
+  "groups": [],
+  "features": {
+    "valuation": true,
+    "strategy": true,
+    "pipeline": true,
+    "sales_models": true,
+    "director_pay": true,
+    "cost_review": true,
+    "household": false
+  }
+}

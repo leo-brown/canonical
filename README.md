@@ -1,0 +1,94 @@
+# Canonical
+
+A self-hosted cashflow forecasting workspace. Explore future balances, inspect a dated ledger, and compare income, expense and funding assumptions.
+
+Canonical ships as a **blank installation**. It contains no imported accounts, transactions, balances, loans, documents, contacts, payroll records or saved scenarios. The forecasting engine remains available; your data and settings live outside the source checkout.
+
+## Requirements
+
+- PHP 7.4 or newer
+- Python 3.9 or newer with system timezone data
+- A modern browser
+- Node.js 18 or newer for development checks
+
+No Composer packages, npm packages or frontend build step are required.
+
+## Quick start
+
+```sh
+git clone git@github.com:leo-brown/canonical.git
+cd canonical
+python3 tools/init.py \
+  --config "$HOME/.config/canonical/config.json" \
+  --data-dir "$HOME/.local/share/canonical/data" \
+  --xero-dir "$HOME/.local/share/canonical/xero"
+```
+
+For a local preview:
+
+```sh
+export CANONICAL_CONFIG_FILE="$HOME/.config/canonical/config.json"
+export CASHFLOW_LOCAL_PREVIEW=1
+php -S 127.0.0.1:8080 -t . tools/dev-router.php
+```
+
+Open [127.0.0.1:8080](http://127.0.0.1:8080). The initial cash account is an empty, zero-balance placeholder. Add your own assumptions or configure an integration. The initializer refuses to overwrite an existing installation.
+
+For a subdirectory installation, pass `--base-path /canonical` when initializing. See [deployment instructions](docs/DEPLOYMENT.md) for HTTPS, authentication, permissions and scheduled workers.
+
+## Optional modules
+
+Both modules are disabled initially. Enable them in **Settings** and provide their configuration. A sync button appears only when a module is both enabled and configured. Disabled modules cannot queue refreshes or run background imports.
+
+| Module | Configuration | Behaviour |
+| --- | --- | --- |
+| Xero | Custom Connection client ID and secret | Imports accounting data using request budgets, retained checkpoints and rate-limit pauses. Scheduled refreshes run only while the module is active. |
+| Plexus | HTTPS API URL, API key and account scope ID | Optional service/pipeline adapter. Fetches a compact pack only when explicitly requested. |
+
+Provider credentials are write-only in Settings: leaving a secret field blank preserves the saved value. Saving settings does not contact either provider. Disabling a module retains its private configuration and cached data.
+
+The application currently uses GBP and UK-oriented tax/calendar models. Business-specific tools such as director remuneration and valuation are optional calculations, not personal tax-return software. No product mix, lender or organisation-specific account mapping is preconfigured.
+
+## Bank accounts and transfers
+
+A workspace has one normalized transaction ledger with a stable bank-account ID on every entry. Each managed bank account has its own statement and running balance; the bank selector also offers a combined view.
+
+A bank transfer has paired outgoing/incoming entries linked to the same source transfer ID. Individual statements show their respective legs. The combined view excludes internal transfers from its transaction list, income and spending totals, so moving money between managed accounts does not change combined cash. Archived accounts retain their historical statements.
+
+The current import adapter supports multiple GBP bank accounts. Forecast spending is allocated to the selected main account, with separate handling for Direct Debit holdings. Manual bank imports, per-rule bank routing and foreign-exchange transfers are future extensions; a separate workspace can isolate an unrelated set of finances.
+
+## Data and source separation
+
+`CANONICAL_CONFIG_FILE` points to a private JSON file. Its `storage` section locates saved rules, provider caches, evidence and forecast history. Keep these locations outside both the webroot and Git checkout. Example configuration files contain no credentials.
+
+The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Account names and balances are imported data, never source defaults.
+
+## Development
+
+```sh
+python3 tools/check.py
+```
+
+This runs PHP/JavaScript syntax checks, generic financial checks, and isolated initialization/module tests. It uses synthetic data and does not call providers. The dashboard's **Run checks** action also verifies the loaded forecast.
+
+Production code is at the repository root, calculation modules are plain JavaScript, PHP serves authenticated APIs, and Python workers/adapters are in `lib/` and `integrations/`. Tests contain only synthetic fixtures.
+
+```sh
+python3 tools/build-release.py /tmp/canonical.zip
+```
+
+The release builder validates required files and produces a source-only archive with checksums. It excludes tests, private state, credentials and runtime evidence.
+
+## Scope
+
+This is a single-workspace forecasting tool. Personal-finance workflows can be built on the same engine. Forecast assumptions are estimates; imported accounting data is kept separate from modelled movements.
+
+No open-source license has been selected for this repository.
+
+## Personal and work workspaces
+
+The blank installer defaults to `--preset personal`; use `--preset work` for business categories. Settings lets you change the preset, customise the workspace name, and independently enable valuation, strategy, pipeline, sales assumptions, director pay and cost review. Changing a preset adds empty categories and preserves existing financial rules and groups. Hiding a view does not disable its saved financial assumptions.
+
+Personal categories include income from companies, groceries, transport, housing, utilities and family costs. Add forecast items under these categories using the same rules, projections, ledger and graphs. Savings transfers between managed accounts are not spending.
+
+The family workspace includes an optional protected household cash buffer. Set the target in Settings: Analysis reports the first month below it and the lowest remaining safety margin. This is a threshold, never an expense or a change to bank cash. Only one household workspace is modelled; member permissions and foreign-currency consolidation are not included.

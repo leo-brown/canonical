@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "revision": 0,
+  "company_name": "",
+  "base_path": "",
+  "storage": {
+    "data_dir": "/var/lib/canonical/data",
+    "xero_dir": "/var/lib/canonical/xero"
+  },
+  "access": {
+    "trusted_networks": [],
+    "basic_user": "canonical"
+  },
+  "xero": {
+    "client_id": "",
+    "client_secret": "",
+    "report_start": "2024-01-01",
+    "pause_seconds": 2.5,
+    "max_calls": 150,
+    "primary_bank_id": ""
+  },
+  "plexus": {
+    "base_url": "",
+    "api_key": "",
+    "account_id": ""
+  },
+  "modules": {
+    "xero": {
+      "enabled": false
+    },
+    "plexus": {
+      "enabled": false
+    }
+  },
+  "workspace_preset": "personal",
+  "household_buffer": 0
+}

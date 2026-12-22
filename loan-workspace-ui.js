@@ -1,0 +1,492 @@
+/** Existing loan lists, agreement evidence and repayment dialogs. Shared loan detail builders supply all schedules. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CanonicalLoanWorkspaceUI = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  function create({
+    state,
+    $,
+    R,
+    esc,
+    money,
+    precise,
+    monthName,
+    dateName,
+    dateTimeName,
+    render,
+    alertError,
+    openEditor,
+    renderBorrowing,
+    clearFinancingDetails,
+    editFinancingDetails,
+  }) {
+    function loanRowId(loan) {
+      return state.model.map.has(loan.line_id)
+        ? loan.line_id
+        : state.plan.manuals.find((n) => n.loan_family === loan.name)?.id;
+    }
+    function loanDateLabel(value) {
+      return value ? (value.length === 7 ? monthName(value) : dateName(value)) : 'Not recorded';
+    }
+    function loanTable(rows, caption) {
+      if (!rows.length) return `<p class="loan-table-empty">No ${caption.toLowerCase()}.</p>`;
+      return `<div class="table-scroll loans-table-scroll"><table class="loans-table"><caption>${caption}</caption><thead><tr><th>Account / lender</th><th>Balance / basis</th><th>Repayment</th><th>Saved end date</th><th>Projected payoff</th><th></th></tr></thead><tbody>${rows
+        .map((l) => {
+          const id = loanRowId(l),
+            rule = id && state.model.resolved.get(id),
+            agreement = agreementForLoan(l),
+            terms = rule?.loan,
+            share = rule?.share,
+            saved = state.plan.rules[id]?.end || state.loanEvidence.loan_dates?.[id]?.end_date,
+            settlement = (state.model.financingModels || [])
+              .filter((m) => m.effective)
+              .flatMap((m) => m.settlements.map((s) => ({ ...s, model_name: m.config.name })))
+              .find((s) => s.loan_id === id);
+          let payoff = 'Not established';
+          if (agreement)
+            payoff = rule.end
+              ? loanDateLabel(rule.end) + (agreement.end_date ? '' : ' (provisional)')
+              : 'Not recorded';
+          else if (terms) {
+            const data = CanonicalLoanDetails.build(state.actuals, state.plan, l, state.model);
+            payoff = data.payoff ? monthName(data.payoff) : 'Not established';
+            if (settlement)
+              payoff += `<small>${esc(settlement.model_name)} model${settlement.fully_repaid ? ' · full repayment' : ' · partial repayment'}</small>`;
+          } else if (share) payoff = 'Depends on sales';
+          const amount =
+              l.balance === null || l.balance === undefined
+                ? agreement?.xero_balance_group
+                  ? '—'
+                  : 'Not matched'
+                : money(l.balance),
+            payment = agreement
+              ? money(agreement.instalment_cash) +
+                (agreement.frequency === 'quarterly' ? ' quarterly' : ' monthly')
+              : terms
+                ? terms.suspend_payments
+                  ? 'No company instalments planned'
+                  : money(terms.payment || CanonicalLoanMath.payment(terms.balance, terms.rate, terms.term)) +
+                    ' monthly'
+                : share
+                  ? share.rate + '% of sales'
+                  : rule?.base
+                    ? money(rule.base) + ' / ' + (rule.frequency || 'occurrence')
+                    : 'Not entered';
+          const balanceBasis =
+            l.balance == null
+              ? agreement?.xero_balance_group
+                ? '<small>Included in total borrowing</small>'
+                : '<small>Agreement only</small>'
+              : l.adjusted
+                ? `<small>Canonical adjusted · Xero ${money(l.xero_balance)}</small>`
+                : '<small>Xero book balance</small>';
+          const display = R.presentation({ id, label: l.name }, state.plan);
+          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${terms.rate}% annual</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : loanDateLabel(saved)}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
+        })
+        .join('')}</tbody></table></div>`;
+    }
+    function renderLoans() {
+      if (!state.model) return;
+      renderBorrowing();
+      // Show individual agreements instead of their superseded Xero control account.
+      // Keep the raw account in getLoanRecords() for reconciliation and debt totals.
+      const groups = new Map();
+      for (const agreement of state.loanEvidence.agreements || []) {
+        if (agreement.evidence_only || !agreement.xero_balance_group) continue;
+        const id = agreement.xero_balance_group;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(agreement.loan_id);
+      }
+      const replaced = new Set(
+        [...groups]
+          .filter(
+            ([id, children]) =>
+              state.model.resolved.get(id)?.frequency === 'excluded' &&
+              children.every((child) => state.model.map.has(child)),
+          )
+          .map(([id]) => id),
+      );
+      const rows = getLoanRecords().filter((loan) => !replaced.has(loan.line_id)),
+        completed = rows.filter(
+          (l) =>
+            !/credit card/i.test(l.name) &&
+            l.balance !== null &&
+            l.balance !== undefined &&
+            Math.abs(l.balance) < 0.005,
+        ),
+        active = rows.filter(
+          (l) => l.balance === null || l.balance === undefined || Math.abs(l.balance) >= 0.005,
+        ),
+        short = rows.filter((l) => /credit card/i.test(l.name)),
+        directors = active.filter((l) => /director.s loan/i.test(l.name)),
+        loans = active.filter((l) => !short.includes(l) && !directors.includes(l));
+      $('loan-items').innerHTML = loanTable(loans, 'Existing loans');
+      $('director-accounts').innerHTML = loanTable(directors, 'Director accounts · signed balances');
+      $('short-term-borrowing').innerHTML = loanTable(short, 'Short-term borrowing · credit cards');
+      $('completed-loan-items').innerHTML = loanTable(completed, 'Completed loans · zero Xero balance');
+      for (const tab of ['offers', 'existing', 'completed'])
+        $('loan-' + tab + '-panel').hidden = tab !== state.activeLoanTab;
+      for (const button of document.querySelectorAll('[data-loan-tab]')) {
+        if (button.dataset.loanTab === state.activeLoanTab) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    }
+    function agreementForLoan(loan) {
+      return (
+        (state.loanEvidence.agreements || []).find((a) => a.loan_id === loan.line_id && !a.evidence_only) ||
+        null
+      );
+    }
+    function getLoanRecords() {
+      const rows = [...R.adjustedSnapshot(state.actuals, state.plan).loans];
+      for (const a of state.loanEvidence.agreements || [])
+        if (state.model?.map.has(a.loan_id) && !rows.some((l) => l.line_id === a.loan_id))
+          rows.unshift({
+            name: a.name,
+            line_id: a.loan_id,
+            balance: null,
+            evidence_id: a.id,
+          });
+      return rows;
+    }
+    function renderResearchEvidence(loan) {
+      const records = (state.loanEvidence.agreements || []).filter(
+        (a) =>
+          a.evidence_only &&
+          (a.loan_id === loan.line_id || (a.related_cashflow_rows || []).includes(loan.line_id)),
+      );
+      return records
+        .map(
+          (a) =>
+            `<section class="loan-evidence"><h3>Documents &amp; evidence</h3>${(a.notes || []).map((n) => `<p class="loan-detail-basis">${esc(n)}</p>`).join('')}${a.facilities?.length ? `<div class="table-scroll"><table><thead><tr><th>Facility</th><th>End date</th><th>Payment / source</th></tr></thead><tbody>${a.facilities.map((f) => `<tr><th>${esc(f.name)}</th><td>${loanDateLabel(f.end)}</td><td>${f.payment ? money(f.payment) + ' ' + esc(f.frequency) : esc(f.source || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}<div class="loan-document-list">${a.documents.map((d) => `<a href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.title || d.name)}</span><small>${esc(d.source || 'Xero attachment')} · PDF</small><span class="document-open">Open PDF</span></a>`).join('')}</div></section>`,
+        )
+        .join('');
+    }
+    function agreementDocumentUrl(a, key) {
+      const [id, page] = key.split(':');
+      const doc = a.documents.find((d) => d.id === id);
+      return doc ? doc.url + (page ? '#page=' + page : '') : '#';
+    }
+    function setLoanTitle(id, source, fallback = source) {
+      const display = R.presentation({ id, label: source }, state.plan, fallback),
+        title = $('loan-detail-title');
+      title.textContent = display.name;
+      if (display.subtitle) {
+        const subtitle = document.createElement('small');
+        subtitle.className = 'loan-payee';
+        subtitle.textContent = display.subtitle;
+        title.append(subtitle);
+      }
+    }
+    function loanForecastNote(id) {
+      const note = state.plan.rules[id]?.note;
+      return note ? `<p class="loan-forecast-note">${esc(note)}</p>` : '';
+    }
+    function renderAgreementDetails(data, a) {
+      $('loan-detail-kind').textContent =
+        (a.kind === 'hire_purchase'
+          ? 'Documented hire purchase'
+          : a.kind === 'fixed_instalments'
+            ? 'Documented finance facility'
+            : 'Documented technology lease') +
+        ' · ' +
+        a.reference;
+      setLoanTitle(data.id, data.name, a.name);
+      const first = agreementDocumentUrl(a, a.source_pages.financial),
+        equipment = agreementDocumentUrl(a, a.source_pages.equipment),
+        fmt = (v) => (v === null || v === undefined ? 'Not stated' : precise.format(v)),
+        progress = CanonicalLoanDetails.repaymentProgress(
+          state.actuals,
+          state.model,
+          a,
+          state.loanEvidence.agreements || [],
+        );
+      const metrics = [
+        loanMetric(
+          a.principal === null ? 'Scheduled instalments' : 'Amount financed',
+          a.principal === null ? fmt(progress.contract) : fmt(a.principal),
+          'Original agreement',
+        ),
+        loanMetric(
+          'Next forecast cash payment',
+          data.next ? fmt(data.next.forecast_cash) : 'Not scheduled',
+          data.next ? dateName(data.next.date) : '',
+        ),
+        loanMetric(
+          'Total paid so far',
+          progress.transactions ? fmt(progress.paid) : 'No matched payments',
+          progress.transactions ? progress.instalments + ' recorded instalments' : 'Available Xero history',
+        ),
+        loanMetric('Total forecast cash', fmt(data.total_forecast_cash), 'Instalments and scheduled fees'),
+      ];
+      const progressView = `<section class="loan-repayment-progress" aria-label="Repayment progress"><div class="loan-progress-heading"><strong>${progress.percent === null ? 'Repayment history' : Math.round(progress.percent) + '% of scheduled instalments paid'}</strong><span>${data.payment_count} forecast payments still scheduled</span></div>${progress.contract > 0 ? `<progress max="${progress.contract}" value="${Math.min(progress.paid, progress.contract)}" aria-label="Recorded repayments against contractual instalments" aria-valuetext="${progress.transactions ? esc(fmt(progress.paid) + ' paid of ' + fmt(progress.contract)) : 'No repayments matched in the available Xero history'}"></progress>` : ''}<p>${progress.transactions ? `${fmt(progress.paid)} recorded paid${progress.contract === null ? '' : ' of ' + fmt(progress.contract) + ' contractual instalments'}. Latest payment ${dateName(progress.latest)}.` : 'No instalment payments have been matched to this facility in the available Xero history.'}</p><p class="basis">${esc(progress.basis)}</p>${progress.transactions ? `<details><summary>Matched payments · ${progress.transactions}</summary><div class="table-scroll"><table class="loan-schedule-table"><thead><tr><th>Payment date</th><th>Instalment paid</th><th>Source</th></tr></thead><tbody>${progress.matched.map((row) => `<tr><th scope="row">${dateName(row.date)}</th><td>${fmt(row.instalment_amount)}</td><td>${paymentSourceLink(row)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</section>`;
+      const facts = [
+        ['Lender', a.lender],
+        ['Agreement', a.reference],
+        [
+          a.frequency === 'quarterly' ? 'Quarterly instalment' : 'Monthly instalment',
+          fmt(a.instalment_cash) + (a.kind === 'technology_lease' ? ' including VAT' : ''),
+        ],
+        ['Original payment count', String(a.instalments)],
+        ['Agreed finance charges', fmt(a.finance_charges)],
+        [
+          'Quoted flat annual rate',
+          a.flat_rate === null ? 'Not stated' : a.flat_rate + '% · not a reducing-balance rate',
+        ],
+        ['Acceptance / documentation fee', fmt(a.documentation_fee)],
+        ['Annual administration fee', fmt(a.annual_fee)],
+        ['Purchase option', fmt(a.purchase_option)],
+        ['VAT / initial reduction', fmt(a.vat_initial)],
+        ['Current forecast starts', dateName(data.rule.anchor)],
+        ['Current forecast ends', data.rule.end ? dateName(data.rule.end) : 'No end date entered'],
+        [
+          'Xero loan balance',
+          data.book_balance === null ? 'Not individually matched' : fmt(data.book_balance),
+        ],
+      ];
+      const notes = `<div class="loan-schedule-notes">${a.notes.map((n) => `<p>${esc(n)}</p>`).join('')}</div>`;
+      const table = `<div class="table-scroll loan-schedule-scroll" tabindex="0" aria-label="${esc(a.name)} repayment schedule"><table class="loan-schedule-table"><thead><tr><th scope="col">Payment date</th><th scope="col">Instalment</th><th scope="col">Fees / adjustment</th><th scope="col">Total cash</th><th scope="col">Remaining instalments</th></tr></thead><tbody>${data.rows.map((r) => `<tr><th scope="row">${dateName(r.date)}</th><td>${fmt(r.payment)}</td><td>${fmt(r.fees)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</td><td>${fmt(r.forecast_cash)}</td><td>${fmt(r.closing)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">Total future</th><td>${fmt(data.total_payment)}</td><td>${fmt(data.total_forecast_cash - data.total_payment)}</td><td>${fmt(data.total_forecast_cash)}</td><td>${fmt(data.ending_balance)}</td></tr></tfoot></table></div>`;
+      const docs = `<section class="loan-evidence" id="loan-evidence-${esc(a.id)}"><h3>Documents &amp; evidence</h3><p class="loan-detail-basis">Original supplied PDFs. Open a document to verify the figures and signatures.</p><div class="loan-document-list">${a.documents.map((d) => `<a href="${esc(d.url)}" target="_blank" rel="noopener"><span>${esc(d.title || d.name)}</span><small>PDF${d.pages ? ' · ' + d.pages + ' ' + (d.pages === 1 ? 'page' : 'pages') : ''}${d.xero_attachment ? ' · also attached in Xero' : ''}</small><span class="document-open">Open PDF</span></a>`).join('')}</div></section>`;
+      const records = `<section class="loan-linked-records"><h3>Linked Xero records</h3><p class="loan-detail-basis">${esc(a.payment_match_status)} Checked against the cache updated ${dateTimeName(a.xero_checked_at)}.</p>${a.xero_entities.map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener"><span>${esc(e.label)}</span><small>${esc(e.status || 'Xero contact')} · ${esc(e.match)}</small></a>`).join('')}</section>`;
+      $('loan-detail-content').innerHTML =
+        `${loanForecastNote(data.id)}<p class="agreement-status">${esc(a.schedule_status)}</p><div class="loan-detail-metrics">${metrics.join('')}</div>${progressView}<details class="loan-particulars-disclosure"><summary>Agreement particulars</summary><dl class="loan-particulars">${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details><p class="loan-detail-basis"><a href="${esc(first)}" target="_blank" rel="noopener">Open the original agreement and financial schedule</a></p><p class="loan-detail-basis"><a href="${esc(equipment)}" target="_blank" rel="noopener">${esc(a.equipment)}</a></p><details class="agreement-review-notes"><summary>Matching and forecast assumptions</summary>${notes}</details><div class="loan-schedule-heading"><h3>Contract cash schedule</h3><span>${data.rows.length ? monthName(data.rows[0].month) + ' – ' + monthName(data.rows.at(-1).month) : ''}</span></div><p class="loan-detail-basis">Instalments follow the agreed payment amount; charges are separate. The remaining-instalment figure includes future finance charges and is not a Xero principal or settlement balance. No bank drawdown or second VAT deposit is added.</p>${table}${docs}${records}`;
+      $('edit-loan-detail').textContent = 'Edit cashflow dates / payments';
+      if (!$('loan-detail-dialog').open) $('loan-detail-dialog').showModal();
+    }
+    let displayedLoan = null,
+      loanEditorReturn = null,
+      temporaryLoan = null;
+    function paymentSourceLink(row) {
+      if (!/^[a-f0-9-]{36}$/i.test(row.source_id || '')) return '';
+      let url;
+      if (row.source_feed === 'BankTransactions')
+        url = 'https://go.xero.com/Bank/ViewTransaction.aspx?bankTransactionID=' + row.source_id;
+      else if (/^[a-f0-9-]{36}$/i.test(row.source_invoice_id || ''))
+        url = 'https://go.xero.com/AccountsPayable/View.aspx?InvoiceID=' + row.source_invoice_id;
+      return url ? `<a href="${url}" target="_blank" rel="noopener">Xero entry</a>` : '';
+    }
+    function loanMetric(label, value, detail = '') {
+      return `<div><span>${esc(label)}</span><strong>${esc(value)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}</div>`;
+    }
+    function openLoanDetails(name) {
+      clearFinancingDetails();
+      const loan = getLoanRecords().find((l) => l.name === name);
+      if (!loan) return;
+      try {
+        const agreement = agreementForLoan(loan),
+          data = CanonicalLoanDetails.build(state.actuals, state.plan, loan, state.model, agreement);
+        displayedLoan = data;
+        if (agreement) {
+          renderAgreementDetails(data, agreement);
+          return;
+        }
+        setLoanTitle(data.id, name);
+        const kind =
+          data.kind === 'fixed'
+            ? 'Fixed repayment plan'
+            : data.kind === 'sales_share'
+              ? 'Repayments linked to sales'
+              : 'Cashflow pattern · terms not entered';
+        $('loan-detail-kind').textContent =
+          kind +
+          (data.kind === 'fixed'
+            ? ' · ' + data.terms.rate + '% annual'
+            : data.kind === 'sales_share'
+              ? ' · ' + data.share.rate + '% of sales'
+              : '');
+        const bookWarning = data.model_settlement
+          ? `<p class="financing-settlement-note">${esc(data.model_settlement.model_name)} model repays ${precise.format(data.model_settlement.amount)} on ${dateName(data.model_settlement.date)}. ${data.model_settlement.fully_repaid ? 'This settles the loan in full.' : precise.format(data.model_settlement.remaining) + ' remains; the ' + precise.format(data.model_settlement.monthly_payment) + ' monthly payment continues.'} The extra payment is included once on this lender’s cashflow row.</p>`
+          : '';
+        const totals = [
+          loanMetric(
+            data.adjusted ? 'Canonical adjusted balance' : 'Xero book balance',
+            precise.format(data.book_balance),
+            'Report dated ' + dateName(data.as_of),
+          ),
+          loanMetric(
+            'Next forecast cash payment',
+            data.next ? precise.format(data.next.forecast_cash) : 'Not scheduled',
+            data.next
+              ? (data.next.month === data.as_of.slice(0, 7) ? 'Remaining in ' : '') +
+                  monthName(data.next.month)
+              : '',
+          ),
+          loanMetric(
+            data.has_cash_exceptions ? 'Payoff under terms' : 'Projected payoff',
+            data.payoff ? monthName(data.payoff) : 'Not established',
+            data.kind === 'pattern' ? 'Repayment terms are needed' : 'Based on the current forecast',
+          ),
+          loanMetric(
+            data.kind === 'fixed'
+              ? data.has_cash_exceptions
+                ? 'Interest under terms'
+                : 'Future interest'
+              : data.kind === 'sales_share'
+                ? 'Future cash collections'
+                : 'Forecast cash payments',
+            precise.format(data.kind === 'fixed' ? data.total_interest : data.total_forecast_cash),
+            data.kind === 'sales_share'
+              ? 'Includes payments still in transit'
+              : data.kind === 'pattern'
+                ? 'Next ' + data.rows.length + ' months'
+                : 'Reducing balance calculation',
+          ),
+        ];
+        const particulars = [['Repayment model', kind]];
+        if (data.kind === 'fixed')
+          particulars.push(
+            ['Plan starting balance', precise.format(data.opening_balance)],
+            ['Annual interest rate', data.terms.rate + '%'],
+            [
+              'Regular monthly payment',
+              precise.format(
+                data.terms.payment ||
+                  CanonicalLoanMath.payment(data.terms.balance, data.terms.rate, data.terms.term),
+              ),
+            ],
+            ['First scheduled payment', data.rows[0] ? dateName(data.rows[0].date) : 'Not scheduled'],
+            ['Remaining term entered', data.terms.term + ' months'],
+            ['Scheduled payments remaining', String(data.payment_count)],
+            ['Total scheduled payments', precise.format(data.total_payment)],
+            ['Interest calculation', 'Monthly on the reducing balance'],
+          );
+        else if (data.kind === 'sales_share')
+          particulars.push(
+            ['Statement balance', precise.format(data.share.balance)],
+            ['Statement date', dateName(data.share.as_of)],
+            ['Remaining lender balance', precise.format(data.opening_balance)],
+            ['Collection rate', data.share.rate + '% of eligible sales'],
+            ['Sales basis', state.model.map.get(data.share.basis)?.label || data.share.basis],
+            ['Collections in transit', precise.format(data.pending)],
+            ['New collections to lender', precise.format(data.total_remittance)],
+            ['Interest and fees', 'No additional interest is added to the statement balance'],
+          );
+        else {
+          const labels = {
+            monthly: 'Monthly',
+            quarterly: 'Quarterly',
+            annual: 'Yearly',
+            one_off: 'One off',
+            excluded: 'Excluded from the forecast',
+            review: 'Not confirmed',
+          };
+          particulars.push(
+            ['Current rule', labels[data.rule?.frequency] || 'No cashflow rule'],
+            ['Amount per occurrence', data.rule ? precise.format(data.rule.base) : 'Not entered'],
+            ['Interest and capital split', 'Not entered'],
+            ['Rule end', data.rule?.end ? dateName(data.rule.end) : 'No end date entered'],
+          );
+        }
+        const warning = data.warnings.length
+          ? `<div class="loan-schedule-notes">${data.warnings.map((w) => `<p>${esc(w)}</p>`).join('')}</div>`
+          : '';
+        let table = '';
+        if (data.kind === 'fixed') {
+          const extra = data.has_cash_exceptions;
+          const past = data.history
+            .filter((r) => r.date && r.amount < 0)
+            .slice(0, 3)
+            .reverse();
+          const historyRows = past
+            .map(
+              (r) =>
+                `<tr class="loan-recorded-payment"><th scope="row">${dateName(r.date)}<small>Recorded in Xero${r.is_reconciled === true ? ' · reconciled' : ''}${paymentSourceLink(r) ? ' · ' + paymentSourceLink(r) : ''}</small></th><td>${precise.format(-r.amount)}</td><td>—</td><td>—</td><td>—</td>${extra ? `<td>${precise.format(-r.amount)}</td>` : ''}</tr>`,
+            )
+            .join('');
+          table = `<thead><tr><th scope="col">Payment date</th><th scope="col">${extra ? 'Scheduled payment' : 'Payment'}</th><th scope="col">Interest</th><th scope="col">Capital</th><th scope="col">Closing balance</th>${extra ? '<th scope="col">Cashflow payment</th>' : ''}</tr></thead><tbody>${historyRows}${data.rows.map((r) => `<tr class="${r.model_principal ? 'loan-extra-principal' : ''}"><th scope="row">${dateName(r.date)}${r.model_principal ? `<small>${esc(r.note)}</small>` : ''}</th><td>${precise.format(r.payment)}</td><td>${precise.format(r.interest)}</td><td>${precise.format(r.principal)}</td><td>${precise.format(r.closing)}</td>${extra ? `<td class="${Math.abs(r.forecast_cash - r.payment) > 0.005 ? 'schedule-exception' : ''}">${precise.format(r.forecast_cash)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</td>` : ''}</tr>`).join('')}</tbody><tfoot><tr><th scope="row">Future total</th><td>${precise.format(data.total_payment)}</td><td>${precise.format(data.total_interest)}</td><td>${precise.format(data.total_principal)}</td><td>${precise.format(data.ending_balance)}</td>${extra ? `<td>${precise.format(data.total_forecast_cash)}</td>` : ''}</tr></tfoot>`;
+        } else if (data.kind === 'sales_share') {
+          table = `<thead><tr><th scope="col">Month</th><th scope="col">Eligible sales forecast</th><th scope="col">New collection</th><th scope="col">In transit</th><th scope="col">Total cash payment</th><th scope="col">Closing lender balance</th></tr></thead><tbody>${data.rows.map((r) => `<tr><th scope="row">${monthName(r.month)}</th><td>${precise.format(r.sales)}</td><td>${precise.format(r.remittance)}</td><td>${precise.format(r.pending)}</td><td>${precise.format(r.payment)}</td><td>${precise.format(r.closing)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row" colspan="2">Total remaining</th><td>${precise.format(data.total_remittance)}</td><td>${precise.format(data.total_pending)}</td><td>${precise.format(data.total_forecast_cash)}</td><td>${precise.format(data.ending_balance)}</td></tr></tfoot>`;
+        } else {
+          table = `<thead><tr><th scope="col">Month</th><th scope="col">Forecast cash payment</th></tr></thead><tbody>${data.rows
+            .filter((r) => Math.abs(r.forecast_cash) > 0.005)
+            .map(
+              (r) =>
+                `<tr><th scope="row">${monthName(r.month)}</th><td>${precise.format(r.forecast_cash)}</td></tr>`,
+            )
+            .join(
+              '',
+            )}</tbody><tfoot><tr><th scope="row">Total in this forecast</th><td>${precise.format(data.total_forecast_cash)}</td></tr></tfoot>`;
+        }
+        const hasPayments = data.rows.some(
+          (r) => Math.abs(r.forecast_cash) > 0.005 || Math.abs(r.payment) > 0.005,
+        );
+        const scheduleNote =
+          data.kind === 'fixed'
+            ? 'Payments, interest and capital follow the saved repayment terms. The final payment is capped at the remaining balance.'
+            : data.kind === 'sales_share'
+              ? 'Collections change with forecast sales and stop when the lender balance is repaid. In-transit collections have already reduced the statement balance; they leave bank cash once.'
+              : 'These payments follow the existing cashflow rule. Enter repayment terms to model interest, capital and a payoff date.';
+        const history = data.history.length
+          ? `<details class="loan-payment-history"><summary>Recent payments recorded in Xero</summary><div class="table-scroll"><table><thead><tr><th scope="col">${data.history[0].date ? 'Payment date' : 'Month'}</th><th scope="col">Cash movement</th></tr></thead><tbody>${data.history.map((h) => `<tr><th scope="row">${h.date ? dateName(h.date) : monthName(h.month)}</th><td>${precise.format(h.amount)}${paymentSourceLink(h) ? `<small>${paymentSourceLink(h)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`
+          : '';
+        $('loan-detail-content').innerHTML =
+          `${loanForecastNote(data.id)}${data.adjusted ? `<p class="loan-detail-basis">Canonical classification adjustment. Raw Xero balance for this separate loan: ${precise.format(data.raw_book_balance)}. The original signed director account remains visible in Loans.</p>` : ''}${bookWarning}<div class="loan-detail-metrics">${totals.join('')}</div><details class="loan-particulars-disclosure" ${matchMedia('(min-width:601px)').matches ? 'open' : ''}><summary>Loan particulars</summary><dl class="loan-particulars">${particulars.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details><div class="loan-schedule-heading"><h3>${data.kind === 'pattern' ? 'Forecast payments' : 'Repayment schedule'}</h3><span>${data.kind === 'pattern' ? (data.rule?.end ? 'Payments end ' + dateName(data.rule.end) : 'Forecast window only · end date not recorded') : data.rows.length ? monthName(data.rows[0].month) + ' – ' + monthName(data.rows.at(-1).month) : ''}</span></div><p class="loan-detail-basis">${esc(scheduleNote)}</p>${warning}${hasPayments ? `<div class="table-scroll loan-schedule-scroll" tabindex="0" aria-label="${esc(name)} repayment schedule"><table class="loan-schedule-table">${table}</table></div>` : '<p class="loan-schedule-empty">No future repayments are included for this account. Enter repayment terms or update its cashflow rule.</p>'}${history}`;
+        $('loan-detail-content').insertAdjacentHTML('beforeend', renderResearchEvidence(loan));
+        $('edit-loan-detail').textContent =
+          data.kind === 'pattern' ? 'Set repayment terms' : 'Edit repayment terms';
+        if (!$('loan-detail-dialog').open) $('loan-detail-dialog').showModal();
+      } catch (e) {
+        alertError(e);
+      }
+    }
+    function editOpenedLoan() {
+      if (!displayedLoan) return;
+      const name = displayedLoan.name,
+        loan = getLoanRecords().find((l) => l.name === name);
+      let id = loanRowId(loan);
+      if (!id) {
+        id = 'manual:loan:' + crypto.randomUUID();
+        state.plan.manuals.push({
+          id,
+          parent: 'financing',
+          label: name,
+          loan_family: name,
+        });
+        temporaryLoan = id;
+        state.model = R.forecast(state.actuals, state.plan);
+      }
+      loanEditorReturn = name;
+      $('loan-detail-dialog').close();
+      const frequency = state.model.resolved.get(id)?.frequency;
+      openEditor(id, displayedLoan.kind !== 'agreement' && !['loan', 'sales_share'].includes(frequency));
+    }
+    $('close-loan-detail').onclick = () => $('loan-detail-dialog').close();
+    $('edit-loan-detail').onclick = () => {
+      if (!editFinancingDetails()) editOpenedLoan();
+    };
+    // Unmatched lenders gain a temporary forecast row while editing. Cancel removes
+    // it; ruleSaved clears this marker before a successful dialog close.
+    $('rule-dialog').addEventListener('close', () => {
+      if (temporaryLoan) {
+        const id = temporaryLoan;
+        temporaryLoan = null;
+        state.plan.manuals = state.plan.manuals.filter((n) => n.id !== id);
+        delete state.plan.rules[id];
+        render();
+      }
+      if (loanEditorReturn) {
+        const name = loanEditorReturn;
+        loanEditorReturn = null;
+        openLoanDetails(name);
+      }
+    });
+    function clearOpenedDetails() {
+      displayedLoan = null;
+    }
+    function ruleSaved(id) {
+      if (temporaryLoan === id) temporaryLoan = null;
+    }
+    return {
+      renderLoans,
+      getLoanRecords,
+      renderResearchEvidence,
+      openLoanDetails,
+      loanMetric,
+      clearOpenedDetails,
+      ruleSaved,
+    };
+  }
+  return { create };
+});

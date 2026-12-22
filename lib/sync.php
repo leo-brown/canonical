@@ -1,0 +1,94 @@
+<?php
+declare(strict_types=1);
+
+/** Next automatic UK slot; wall-clock time remains 08:00/18:00 across DST. */
+function cf_next_xero_sync(int $success): int
+{
+    $local = (new DateTimeImmutable('@' . $success))->setTimezone(new DateTimeZone('Europe/London'));
+    foreach ([8, 18] as $hour) {
+        $slot = $local->setTime($hour, 0);
+        if ($slot->getTimestamp() > $success) return $slot->getTimestamp();
+    }
+    return $local->modify('+1 day')->setTime(8, 0)->getTimestamp();
+}
+
+/** Derive refresh eligibility from cached imports without contacting a provider. */
+function cf_daily_sync_status(string $provider): array
+{
+    if (!(cf_modules()[$provider]['active'] ?? false)) return ['status' => 'disabled'];
+    $plexus = $provider === 'plexus';
+    $job = cf_read($plexus ? 'plexus-status.json' : 'sync-status.json', [
+        'status' => 'idle',
+    ]);
+    $data = cf_read($plexus ? 'plexus.json' : 'actuals.json', []);
+    $stamp = $plexus
+        ? $data['synced_at'] ?? null
+        : $data['import_completed_at'] ?? ($data['data_updated_at'] ?? null);
+    $success = is_string($stamp) ? strtotime($stamp) : false;
+    if ($success !== false) {
+        $job['last_success_at'] = $stamp;
+    }
+    if (!$plexus && $success !== false) {
+        // Retire the old 24-hour gate; preserve a live provider retry pause.
+        $job['next_allowed'] = max(cf_next_xero_sync($success),
+            in_array($job['status'] ?? '', ['paused', 'error'], true) ? (int) ($job['next_allowed'] ?? 0) : 0);
+        $job['schedule'] = '08:00 and 18:00 Europe/London';
+    } elseif ($plexus && ($job['status'] ?? '') !== 'paused') {
+        $job['next_allowed'] = 0;
+    }
+    return $job;
+}
+
+/** Queue a worker request under its provider lock; provider I/O stays in the workers. */
+function cf_request_sync(string $provider): void
+{
+    if (!(cf_modules()[$provider]['active'] ?? false)) {
+        cf_json(['error' => 'Enable and configure this module in Settings first.'], 409);
+    }
+    $plexus = $provider === 'plexus';
+    $label = $plexus ? 'Plexus' : 'Xero';
+    $lockName = $plexus ? 'plexus-request.lock' : 'request.lock';
+    $statusName = $plexus ? 'plexus-status.json' : 'sync-status.json';
+    $requestName = $plexus ? 'plexus-request.json' : 'refresh-request.json';
+    $lock = fopen(CASHFLOW_STATE . '/' . $lockName, 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        throw new RuntimeException('Storage unavailable.');
+    }
+    try {
+        $job = cf_daily_sync_status($provider);
+        $request = cf_read($requestName);
+        if ($request || in_array($job['status'] ?? '', ['queued', 'running', 'paused'], true)) {
+            cf_json(
+                $job ?: [
+                    'status' => 'queued',
+                    'message' => $label . ' update is queued.',
+                ],
+                202,
+            );
+        }
+        $until = (int) ($job['next_allowed'] ?? 0);
+        if ($until > time()) {
+            header('Retry-After: ' . ($until - time()));
+            $message = $plexus
+                ? 'Plexus has requested a rate-limit pause. Retry after ' .
+                    gmdate('d M H:i', $until) .
+                    ' UTC.'
+                : 'Xero was already updated. Next refresh: ' .
+                    gmdate('d M H:i', $until) .
+                    ' UTC (08:00 and 18:00 UK time).';
+            cf_json(['error' => $message, 'retry_after' => $until - time()], 429);
+        }
+        cf_history_capture('Before ' . $label . ' refresh');
+        $request = ['requested_at' => gmdate('c'), 'not_before' => time()];
+        $job = [
+            'status' => 'queued',
+            'message' => 'Queued. The ' . $label . ' worker will start shortly.',
+            'requested_at' => $request['requested_at'],
+        ];
+        cf_write($statusName, $job);
+        cf_write($requestName, $request);
+    } finally {
+        fclose($lock);
+    }
+    cf_json($job, 202);
+}

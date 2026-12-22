@@ -1,0 +1,140 @@
+"""Real local HTTP module/settings transactions; no provider clients are invoked."""
+import http.cookiejar
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).parents[1]
+spec = importlib.util.spec_from_file_location('blank_initializer', ROOT/'tools/init.py')
+init = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(init)
+
+
+class ModuleApi(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='canonical-http-test-')
+        self.addCleanup(self.tmp.cleanup)
+        self.work = Path(self.tmp.name)
+        init.initialize(self.work/'config.json', self.work/'data')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        self.base = f'http://127.0.0.1:{port}'
+        env = {**os.environ,'CANONICAL_CONFIG_FILE':str(self.work/'config.json'), 'CASHFLOW_LOCAL_PREVIEW':'1'}
+        self.server = subprocess.Popen(['php','-S',f'127.0.0.1:{port}','-t',str(ROOT),str(ROOT/'tools/dev-router.php')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.addCleanup(self.stop)
+        self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        for _ in range(100):
+            try:
+                with self.client.open(self.base+'/',timeout=1) as response:
+                    html=response.read().decode()
+                break
+            except urllib.error.URLError:
+                time.sleep(.02)
+        else:
+            self.fail('Local preview did not start')
+        self.csrf = re.search(r'name="csrf-token" content="([^"]+)"',html)[1]
+
+    def stop(self):
+        self.server.terminate()
+        self.server.wait(timeout=5)
+
+    def request(self, name, value=None):
+        req=urllib.request.Request(self.base+'/?api='+name, data=None if value is None else json.dumps(value).encode(), headers={} if value is None else {'Content-Type':'application/json','X-CSRF-Token':self.csrf})
+        try:
+            response=self.client.open(req,timeout=5)
+        except urllib.error.HTTPError as error:
+            response=error
+        with response:
+            return response.status,json.load(response)
+
+    def test_blank_category_rules_can_be_saved(self):
+        status, plan = self.request('rules')
+        self.assertEqual(status, 200)
+        self.assertTrue(any(g['label']=='Groceries' for g in plan['groups']))
+        status, saved = self.request('rules',plan)
+        self.assertEqual(status, 200, saved)
+
+    def test_disabled_modules_cannot_queue_work(self):
+        status, modules=self.request('modules')
+        self.assertEqual(status,200)
+        self.assertFalse(modules['xero']['active'])
+        self.assertFalse(modules['plexus']['active'])
+        for provider in ['refresh','plexus-refresh']:
+            self.assertEqual(self.request(provider,{})[0],409)
+        self.assertFalse((self.work/'data/refresh-request.json').exists())
+        self.assertFalse((self.work/'data/plexus-request.json').exists())
+        for path in ['/lib/bootstrap.php','/.git/config','/config/canonical.example.json']:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.client.open(self.base+path)
+            self.assertEqual(error.exception.code,403)
+            error.exception.close()
+
+    def test_managed_account_transfers_are_paired_and_net_to_zero(self):
+        import ledger
+        database = self.work/'transactions.sqlite3'
+        db = sqlite3.connect(database)
+        db.execute('CREATE TABLE records(feed TEXT,payload TEXT)')
+        db.execute('CREATE TABLE feeds(name TEXT,status TEXT,complete TEXT)')
+        for id, name in [('checking','Checking'),('savings','Savings')]:
+            db.execute('INSERT INTO records VALUES(?,?)',('Accounts',json.dumps({'AccountID':id,'Name':name,'Type':'BANK','CurrencyCode':'GBP'})))
+        report={'Rows':[{'Cells':[{'Value':name},{'Value':'0'},{'Value':'0'},{'Value':'0'},{'Value':str(balance)}]} for name,balance in [('Checking',150),('Savings',250)]]}
+        feed='Reports/BankSummary/2025-01-20'
+        db.execute('INSERT INTO records VALUES(?,?)',(feed,json.dumps(report)))
+        db.execute('INSERT INTO feeds VALUES(?,?,?)',(feed,'Complete','2025-01-20T12:00:00Z'))
+        transfer={'BankTransferID':'transfer-one','Status':'AUTHORISED','DateString':'2025-01-10','Amount':50,'FromBankAccount':{'AccountID':'checking'},'ToBankAccount':{'AccountID':'savings'}}
+        db.execute('INSERT INTO records VALUES(?,?)',('BankTransfers',json.dumps(transfer)))
+        db.commit()
+        db.close()
+        ledger.build_ledger(database,self.work/'data',{'as_of':'2025-01-20','import_completed_at':'2025-01-20T12:00:00Z'})
+        _, combined=self.request('ledger&bank=all&from=2025-01-01&to=2025-01-31')
+        self.assertEqual(combined['balance'],400)
+        self.assertEqual(combined['count'],0)
+        self.assertEqual(combined['range_income'],0)
+        self.assertEqual(combined['range_paid'],0)
+        _, checking=self.request('ledger&bank=checking&from=2025-01-01&to=2025-01-31')
+        _, savings=self.request('ledger&bank=savings&from=2025-01-01&to=2025-01-31')
+        self.assertEqual(checking['opening'],200)
+        self.assertEqual(savings['opening'],200)
+        self.assertEqual(checking['transactions'][0]['amount'],-50)
+        self.assertEqual(savings['transactions'][0]['amount'],50)
+        self.assertEqual(checking['transactions'][0]['source_id'],savings['transactions'][0]['source_id'])
+
+    def test_settings_control_readiness_and_preserve_secrets(self):
+        payload={'revision':0,'company_name':'Example workspace',
+                 'modules':{'xero':{'enabled':True},'plexus':{'enabled':True}},
+                 'xero':{'client_id':'test','client_secret':'synthetic-xero-token','report_start':'2025-01-01','pause_seconds':2.5,'max_calls':150,'primary_bank_id':''},
+                 'plexus':{'base_url':'https://services.example.invalid','api_key':'synthetic-service-token','account_id':'42'}}
+        status, result=self.request('settings',payload)
+        self.assertEqual(status,200,result)
+        self.assertTrue(result['modules']['xero']['active'])
+        self.assertTrue(result['modules']['plexus']['active'])
+        self.assertNotIn('synthetic-xero-token',json.dumps(result))
+        payload['revision']=result['revision']
+        payload['xero']['client_secret']=''
+        payload['plexus']['api_key']=''
+        payload['modules']['xero']['enabled']=False
+        payload['modules']['plexus']['enabled']=False
+        status,result=self.request('settings',payload)
+        self.assertEqual(status,200,result)
+        self.assertFalse(result['modules']['xero']['active'])
+        private=json.loads((self.work/'config.json').read_text())
+        self.assertEqual(private['xero']['client_secret'],'synthetic-xero-token')
+        self.assertEqual(private['plexus']['api_key'],'synthetic-service-token')
+        self.assertFalse((self.work/'data/refresh-request.json').exists())
+        self.assertFalse((self.work/'data/plexus-request.json').exists())
+
+
+if __name__=='__main__':
+    unittest.main()

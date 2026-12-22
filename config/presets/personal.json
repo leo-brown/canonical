@@ -1,0 +1,62 @@
+{
+  "roots": {
+    "sales": "Income",
+    "cogs": "Everyday spending",
+    "operating": "Bills & subscriptions",
+    "people_tax": "Taxes",
+    "capex": "Savings & investments",
+    "financing": "Debt payments",
+    "other": "Other"
+  },
+  "groups": [
+    {
+      "id": "preset:personal:0",
+      "parent": "sales",
+      "label": "Company income"
+    },
+    {
+      "id": "preset:personal:1",
+      "parent": "sales",
+      "label": "Other income"
+    },
+    {
+      "id": "preset:personal:2",
+      "parent": "cogs",
+      "label": "Groceries"
+    },
+    {
+      "id": "preset:personal:3",
+      "parent": "cogs",
+      "label": "Transport"
+    },
+    {
+      "id": "preset:personal:4",
+      "parent": "cogs",
+      "label": "Family & children"
+    },
+    {
+      "id": "preset:personal:5",
+      "parent": "operating",
+      "label": "Housing"
+    },
+    {
+      "id": "preset:personal:6",
+      "parent": "operating",
+      "label": "Utilities"
+    },
+    {
+      "id": "preset:personal:7",
+      "parent": "operating",
+      "label": "Insurance"
+    }
+  ],
+  "features": {
+    "valuation": false,
+    "strategy": false,
+    "pipeline": false,
+    "sales_models": false,
+    "director_pay": false,
+    "cost_review": false,
+    "household": true
+  }
+}

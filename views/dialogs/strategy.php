@@ -1,0 +1,4 @@
+<?php
+if (!defined('CASHFLOW_ROOT')) { http_response_code(404); exit(); }
+?>
+<dialog id="strategy-dialog" class="bill-dialog" aria-labelledby="strategy-dialog-title"><form id="strategy-form"><div class="dialog-heading"><h2 id="strategy-dialog-title">Add category</h2><button type="button" class="close" id="strategy-close" aria-label="Close strategy editor">×</button></div><label id="strategy-category-field">Category<select name="category" required></select></label><label>Name<input name="name" maxlength="160" required></label><label>Short description<textarea name="description" rows="3" maxlength="2000"></textarea></label><label id="strategy-status-field">Project status<textarea name="status" rows="3" maxlength="2000"></textarea></label><div class="editor-actions"><button type="submit" class="button button-dark">Apply</button></div></form></dialog>
