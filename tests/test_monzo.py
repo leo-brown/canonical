@@ -385,6 +385,37 @@ class MonzoActuals(unittest.TestCase):
             self.assertEqual(revised['account_cash_history'], snapshot['account_cash_history'])
             self.assertEqual(revised['reconciliation_revision'], 1)
 
+    def test_multiple_reserved_pots_keep_total_cash_and_rebuild_history(self):
+        import monzo_refresh as worker
+        deposit = {**tx('deposit', -5000, 'savings'), 'description': 'pot_first', 'metadata': {'pot_id': 'pot_first'}, 'created':'2025-01-10T11:30:00Z'}
+        withdrawal = {**tx('withdrawal', 1000, 'transfers'), 'description': 'pot_first', 'metadata': {'pot_id': 'pot_first'}, 'created':'2025-02-10T11:30:00Z'}
+        deposit2 = {**tx('deposit2', -1000, 'savings'), 'description': 'pot_second', 'metadata': {'pot_id': 'pot_second'}, 'created':'2025-02-10T11:30:00Z'}
+        joint = account('acc_joint','Joint',5000,tx('income',10000,'income'),deposit,withdrawal,deposit2)
+        joint['balance']['total_balance'] = 10000
+        joint['pot_catalog'] = [{'id':'pot_first','name':'First','balance':4000,'currency':'GBP'}, {'id':'pot_second','name':'Second','balance':1000,'currency':'GBP'}]
+        config = {'pot_first':{'bank_id':'acc_joint','label':'House reserve','since':'2025-01-10'},'pot_second':{'bank_id':'acc_joint','label':'Travel reserve','since':'2025-02-10'}}
+        state = {'revision':1,'reserved_monzo_pots':config}
+        snapshot, ledger = actuals.build([joint],'2025-02-20','2025-02-20T12:00:00Z',reconciliation=state)
+        self.assertEqual(snapshot['cash'],100)
+        self.assertEqual(snapshot['reserved_cash'][0]['history'],{'2025-02':40,'2025-01':50})
+        self.assertEqual(snapshot['reserved_cash'][1]['history'],{'2025-02':10})
+        self.assertEqual(sum(pot['balance'] for pot in snapshot['reserved_cash']),50)
+        self.assertFalse(any(node.get('category')=='pots' for node in snapshot['nodes']))
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            (directory/'actuals.json').write_text(json.dumps(snapshot))
+            publish_ledger(directory,ledger)
+            (directory/worker.account_cache_path('acc_joint')).write_text(json.dumps(joint['cache']))
+            state['revision']=2
+            state['reserved_monzo_pots'].pop('pot_second')
+            (directory/'monzo-reconciliation.json').write_text(json.dumps(state))
+            with patch.object(worker,'STATE',directory),patch.object(api,'request',side_effect=AssertionError('Provider request during reserve change')):
+                worker.apply_saved_reconciliation()
+            changed=json.loads((directory/'actuals.json').read_text())
+            self.assertEqual(changed['cash_history'],snapshot['cash_history'])
+            self.assertEqual(changed['reserved_cash'],snapshot['reserved_cash'][:1])
+            self.assertEqual(changed['reconciliation_revision'],2)
+
     def test_explicit_account_selection_and_default_joint(self):
         joint = {'id': 'acc_joint', 'type': 'uk_retail_joint'}
         personal = {'id': 'acc_personal', 'type': 'uk_retail'}

@@ -6,6 +6,7 @@ if (!defined('CASHFLOW_ROOT')) {
 } ?>
 <section id="analysis-panel" hidden
   ><div id="analysis-summary" class="analysis-summary"></div
+  ><div id="analysis-reserve-summary" class="analysis-reserve-summary" hidden></div
   ><div class="analysis-chart-heading"
     ><div id="analysis-legend" class="analysis-legend"
       ><span class="analysis-key analysis-revenue">Revenue</span

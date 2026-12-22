@@ -62,3 +62,9 @@
 .settings-card .monzo-account-checkbox { flex-direction: row; align-items: flex-start; gap: 8px; padding: 5px 0; font-weight: 500; cursor: pointer; }
 .monzo-account-checkbox input { margin-top: 3px; }
 .monzo-account-checkbox small { display: block; margin-top: 2px; }
+
+.monzo-reserve-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(130px,.7fr) auto; align-items:end; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
+.monzo-reserve-row small { display:block; }
+.monzo-reserve-add { display:flex; gap:12px; align-items:end; margin-top:16px; }
+.monzo-reserve-add label { flex:1; }
+@media(max-width:700px) { .monzo-reserve-row { grid-template-columns:1fr 1fr; align-items:start; } .monzo-reserve-row button { align-self:end; } }

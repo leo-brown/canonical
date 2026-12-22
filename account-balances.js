@@ -44,10 +44,32 @@
       }),
     }));
   }
+  function reserved(actuals, model) {
+    const reserves = actuals?.reserved_cash || [];
+    const currentMonth = actuals.as_of.slice(0, 7);
+    return model.months.map(month => {
+      const values = reserves.map(reserve => {
+        if (month >= currentMonth) return reserve.balance;
+        if (month < reserve.since.slice(0, 7)) return 0;
+        return reserve.history?.[month] ?? null;
+      });
+      if (values.some(value => !Number.isFinite(value))) return null;
+      return values.reduce((sum, value) => sum + cents(value), 0) / 100;
+    });
+  }
+  function available(actuals, model) {
+    const reserves = reserved(actuals, model);
+    return combined(actuals, model).map((value, i) => Number.isFinite(value) && Number.isFinite(reserves[i])
+      ? (cents(value) - cents(reserves[i])) / 100 : null);
+  }
   function closingRows(actuals, model) {
     const rows = closing(actuals, model);
-    if (rows.length === 1) return rows;
-    return [...rows, { id: 'total', name: rows.length ? 'Total closing cash' : 'Closing cash', values: combined(actuals, model) }];
+    if (rows.length !== 1) rows.push({ id: 'total', name: rows.length ? 'Total closing cash' : 'Closing cash', values: combined(actuals, model) });
+    if (actuals?.reserved_cash?.length) rows.push(
+      { id: 'reserved', name: 'Reserved cash (included in total)', values: reserved(actuals, model) },
+      { id: 'available', name: 'Available household cash', values: available(actuals, model) },
+    );
+    return rows;
   }
-  return { accounts, firstMonth, combined, closing, closingRows };
+  return { accounts, firstMonth, combined, closing, closingRows, reserved, available };
 });

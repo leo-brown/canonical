@@ -65,6 +65,7 @@ function render(data) {
   }
   const monzo = data.monzo || {};
   savedMonzo = monzo;
+  renderReserveSettings(monzo, data.modules.monzo?.enabled);
   for (const name of ['client_id', 'redirect_uri', 'report_start'])
     form.elements['monzo_' + name].value = monzo[name] || '';
   if (!form.elements.monzo_redirect_uri.value && location.protocol === 'https:')
@@ -221,6 +222,65 @@ function monzoOverrides(text) {
   });
   return Object.fromEntries(pairs);
 }
+let reserveCatalog = [], reserveDraft = [], reserveRevision = 0, reserveDate = '', reserveDirty = false;
+const reserveMoney = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+function renderReserveSettings(monzo, enabled) {
+  const panel = document.getElementById('monzo-reserve-settings');
+  panel.hidden = !enabled;
+  if (!enabled || reserveDirty) return;
+  reserveCatalog = monzo.pots || [];
+  reserveRevision = monzo.reserve_revision;
+  reserveDate = monzo.pots_as_of || '';
+  reserveDraft = Object.entries(monzo.reserved_pots || {}).map(([id, value]) => ({ id, label: value.label, since: value.since }));
+  renderReserveDraft();
+  document.getElementById('monzo-reserve-status').textContent = reserveCatalog.length ? '' : 'Sync Monzo to list the pots available to reserve.';
+}
+function renderReserveDraft() {
+  const list = document.getElementById('monzo-reserve-list');
+  list.replaceChildren();
+  for (const reserve of reserveDraft) {
+    const pot = reserveCatalog.find(item => item.id === reserve.id);
+    const row = document.createElement('div'); row.className = 'monzo-reserve-row';
+    const info = document.createElement('div');
+    const name = document.createElement('strong'); name.textContent = pot?.name || 'Previously reserved pot';
+    const balance = document.createElement('small'); balance.textContent = pot ? pot.bank_name + ' · ' + reserveMoney.format(pot.balance) : 'Awaiting refreshed pot data';
+    info.append(name, balance);
+    const label = document.createElement('label'); label.textContent = 'Reserve name';
+    const labelInput = document.createElement('input'); labelInput.maxLength = 100; labelInput.value = reserve.label; labelInput.oninput = () => { reserve.label = labelInput.value; markReserveDirty(); }; label.append(labelInput);
+    const since = document.createElement('label'); since.textContent = 'Reserved from';
+    const sinceInput = document.createElement('input'); sinceInput.type = 'date'; sinceInput.max = reserveDate; sinceInput.value = reserve.since; sinceInput.oninput = () => { reserve.since = sinceInput.value; markReserveDirty(); }; since.append(sinceInput);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Release';
+    remove.onclick = () => { reserveDraft = reserveDraft.filter(item => item.id !== reserve.id); markReserveDirty(); renderReserveDraft(); };
+    row.append(info, label, since, remove); list.append(row);
+  }
+  const select = document.getElementById('monzo-reserve-pot');
+  select.replaceChildren(new Option('Choose a pot',''), ...reserveCatalog.filter(pot => !pot.deleted && !reserveDraft.some(item => item.id === pot.id)).map(pot => new Option(pot.name + ' · ' + reserveMoney.format(pot.balance), pot.id)));
+  document.getElementById('monzo-reserve-add').disabled = true;
+  document.getElementById('monzo-reserve-save').disabled = !reserveDirty;
+}
+function markReserveDirty() {
+  reserveDirty = true;
+  document.getElementById('monzo-reserve-save').disabled = false;
+}
+document.getElementById('monzo-reserve-pot').addEventListener('change', event => {
+  document.getElementById('monzo-reserve-add').disabled = !event.target.value;
+});
+document.getElementById('monzo-reserve-add').addEventListener('click', () => {
+  const pot = reserveCatalog.find(item => item.id === document.getElementById('monzo-reserve-pot').value);
+  if (!pot) return;
+  reserveDraft.push({ id: pot.id, label: pot.name, since: reserveDate });
+  markReserveDirty(); renderReserveDraft();
+});
+document.getElementById('monzo-reserve-save').addEventListener('click', async () => {
+  const button = document.getElementById('monzo-reserve-save');
+  const message = document.getElementById('monzo-reserve-status');
+  button.disabled = true;
+  try {
+    const result = await monzoAction('monzo-reconciliation', { action:'reserve_pots', revision:reserveRevision, reserves:reserveDraft });
+    reserveRevision = result.revision; reserveDirty = false;
+    message.textContent = 'Reserved pots saved. Available cash updates shortly.';
+  } catch (error) { message.textContent = error.message; button.disabled = false; }
+});
 async function monzoAction(action, payload = {}) {
   const url = new URL(form.dataset.api, location.href);
   url.searchParams.set('api', action);
@@ -312,6 +372,7 @@ function followMonzoStatus() {
     try {
       const data = await request();
       const monzo = data.monzo;
+      renderReserveSettings(monzo, form.elements.monzo_enabled.checked);
       monzoStatus.textContent = monzo.status || '';
       document.getElementById('monzo-sync').disabled = !form.elements.monzo_enabled.checked || !(monzo.connected || monzo.temporary_ready);
       document.getElementById('monzo-playground-forget').disabled = !monzo.temporary_ready;

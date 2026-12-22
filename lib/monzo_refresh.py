@@ -60,7 +60,7 @@ def account_cache_path(account_id):
     return 'monzo-account-' + hashlib.sha256(account_id.encode()).hexdigest()[:24] + '.json'
 
 
-def sync_account(account, settings, token, authorised_at, status, progress_lock=None):
+def sync_account(account, settings, token, authorised_at, status, progress_lock=None, reserved_pots=None):
     path = account_cache_path(account['id'])
     cache = read(path, {'transactions': {}, 'ranges': []})
     end = now()
@@ -141,7 +141,17 @@ def sync_account(account, settings, token, authorised_at, status, progress_lock=
     warnings = []
     if covered > requested + dt.timedelta(seconds=1):
         warnings.append(f'{account["name"]}: history starts {cache["coverage_start"]}. Reconnect Monzo to request older history.')
-    return {**account, 'cache': cache, 'balance': balance}, warnings
+    updated = {**account, 'cache': cache, 'balance': balance}
+    configured = {key: value for key, value in (reserved_pots or {}).items() if value.get('bank_id') == account['id']}
+    try:
+        pots = api.request('/pots', token, {'current_account_id': account['id']}).get('pots', [])
+        updated['pot_catalog'] = [{key: pot[key] for key in ('id', 'name', 'balance', 'currency')}
+                                  | {'deleted': bool(pot.get('deleted'))} for pot in pots
+                                  if all(key in pot for key in ('id', 'name', 'balance', 'currency'))]
+    except api.MonzoError:
+        if configured:
+            raise
+    return updated, warnings
 
 
 def queue_scheduled(tokens, settings):
@@ -221,8 +231,11 @@ def apply_saved_reconciliation():
                     balance['total_balance'] = round(account['balance'] * 100)
                 accounts.append({**meta, 'id': account['id'], 'name': account['name'],
                                  'balance': balance,
-                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage},
-                                 **({'source': 'statement'} if account.get('source') == 'statement' else {})})
+                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': coverage,
+                                           **({'transactions': raw_transactions} if 'transactions' in raw_cache else {})},
+                                 **({'pot_catalog': account['pot_catalog']} if 'pot_catalog' in account else {}),
+                                 **({'source': 'statement'} if account.get('source') == 'statement' else {}),
+                                 **({'reserved_cash': account['reserved_cash']} if account.get('reserved_cash') else {})})
                 for month in account['months']:
                     path = generation / (account['key'] + '--' + month + '.json')
                     if not path.exists():
@@ -324,8 +337,9 @@ def run():
             # Two concurrent account imports use the short Monzo history-access window efficiently.
             # Their private caches are independent; serialize shared progress publications.
             progress_lock = Lock()
+            reserved_pots = reconciliation_state().get('reserved_monzo_pots') or {}
             with ThreadPoolExecutor(max_workers=min(2, len(selected))) as pool:
-                futures = [pool.submit(sync_account, account, settings, token, authorised_at, status, progress_lock) for account in selected]
+                futures = [pool.submit(sync_account, account, settings, token, authorised_at, status, progress_lock, reserved_pots) for account in selected]
                 for future in futures:
                     result, messages = future.result()
                     accounts.append(result)

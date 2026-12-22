@@ -128,6 +128,52 @@ def includes_pots(account):
     return account.get('source') != 'statement' and account['balance'].get('total_balance') is not None
 
 
+def reserved_pot_balances(account, configured, pots, as_of, imported_at):
+    """Anchor a named cash reserve to the live pot and reverse its internal movements."""
+    if not configured:
+        return []
+    if not includes_pots(account):
+        raise ValueError('The Monzo total balance is needed to track reserved pots.')
+    by_id = {pot['id']: pot for pot in pots}
+    observations = []
+    cache = account['cache']
+    for pot_id, reservation in configured.items():
+        pot = by_id.get(pot_id)
+        if not pot or type(pot.get('balance')) is not int or pot['balance'] < 0 or pot.get('currency') != 'GBP':
+            raise ValueError(f"Could not verify the reserved pot for {reservation['label']}.")
+        since = reservation['since']
+        start = max(since, cache['coverage_start'])
+        movements = defaultdict(int)
+        uncertain_month = None
+        for entry in cache['transactions'].values():
+            if entry.get('decline_reason') or not entry.get('amount'):
+                continue
+            meta = entry.get('metadata') or {}
+            if meta.get('pot_id') != pot_id and entry.get('description') != pot_id:
+                continue
+            created = timestamp(entry['created'])
+            day = created.astimezone(LONDON).date().isoformat()
+            if day < start or day > as_of or created > timestamp(imported_at) or (cache.get('coverage_since') and created < timestamp(cache['coverage_since'])):
+                continue
+            if transaction_fields(entry, {})[2] != 'pots':
+                uncertain_month = max(uncertain_month or '', day[:7])
+                continue
+            # The provider transaction is on the current account, so its sign
+            # is the opposite of the pot movement.
+            movements[day[:7]] += entry['amount']
+        history = {}
+        position = pot['balance']
+        for month in reversed(list(months_between(start, as_of))):
+            history[month] = position / 100 if position >= 0 and (not uncertain_month or month >= uncertain_month) else None
+            position += movements[month]
+        observations.append({'id': pot_id, 'bank_id': account['id'], 'label': reservation['label'],
+                             'pot_name': pot['name'], 'balance': pot['balance'] / 100,
+                             'since': since, 'as_of': as_of, 'history': history})
+    if sum(round(item['balance'] * 100) for item in observations) > account_balance(account) - account['balance']['balance']:
+        raise ValueError('The reserved pot balance exceeds the reported Monzo pots total; retry the sync.')
+    return observations
+
+
 def zero_before_opening(account, rows):
     # A fully covered account that reconstructs to zero did not exist before its opening date.
     if not account.get('created'):
@@ -158,6 +204,18 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     # consolidated cash balance. Retain the raw provider transactions in the
     # import cache, and publish the consolidated statement without these legs.
     consolidated = {account['id'] for account in accounts if includes_pots(account)}
+    registered_reserves = reconciliation.get('reserved_monzo_pots') or {}
+    reserved_by_account = defaultdict(list)
+    for account in accounts:
+        configured = {key: value for key, value in registered_reserves.items() if value.get('bank_id') == account['id']}
+        if configured and 'pot_catalog' in account and 'transactions' in account['cache']:
+            reserved_by_account[account['id']] = reserved_pot_balances(account, configured, account['pot_catalog'], str(as_of), imported_at)
+        else:
+            for item in account.get('reserved_cash', []):
+                reservation = configured.get(item['id'])
+                if reservation:
+                    reserved_by_account[account['id']].append({**item, 'label': reservation['label'], 'since': reservation['since']})
+
     all_rows = [row for row in all_rows if not (row['bank_id'] in consolidated and
         (row.get('base_category', row['category']) == 'pots' or row['description'].startswith('pot_')))]
 
@@ -166,6 +224,10 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     reimbursements = {mortgage['reimbursement']['category']: key for key, mortgage in mortgages.items() if (mortgage.get('reimbursement') or {}).get('category')}
     as_of = str(as_of)
     warnings = list(warnings or [])
+    observed_reserves = {item['id'] for items in reserved_by_account.values() for item in items}
+    if any(key not in observed_reserves and value.get('bank_id') in consolidated for key, value in registered_reserves.items()):
+        warnings.append('A reserved Monzo pot awaits a bank refresh for its balance.')
+
     nodes = {key: {'id': key, 'parent': None, 'label': label, 'kind': 'group'} for key, label in ROOTS}
     lines = {}
     histories = defaultdict(lambda: defaultdict(int))
@@ -357,7 +419,9 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
                                 'opening': position / 100, 'months': bank_months, 'rows': dict(entries),
                                 'coverage_start': account['cache']['coverage_start'],
                                 'coverage_since': coverage_time(account).astimezone(dt.timezone.utc).isoformat(),
-                                'zero_before_opening': zero_before[account['id']]})
+                                'zero_before_opening': zero_before[account['id']],
+                                **({'pot_catalog': account['pot_catalog']} if 'pot_catalog' in account else {}),
+                                **({'reserved_cash': reserved_by_account[account['id']]} if reserved_by_account[account['id']] else {})})
     closing_cash = sum(account_balance(account) for account in accounts)
     cash_history = {}
     position = closing_cash
@@ -384,6 +448,10 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     }
     ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts, 'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION}
     snapshot['account_cash_history'] = account_cash_history(ledger, common_start)
+    reserves = [item for items in reserved_by_account.values() for item in items]
+    if reserves:
+        snapshot['reserved_cash'] = reserves
+
     # Restricted assets are statement evidence only. They never enter the cash accounts,
     # transaction ledger, combined balances or household cash forecast.
     assets = []

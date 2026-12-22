@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'reference_rules' => [], 'income_attributions' => [], 'attention' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'reference_rules' => [], 'income_attributions' => [], 'attention' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => [], 'reserved_monzo_pots' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -234,7 +234,29 @@ function cf_reconciliation_save(array $input): array
         $state = cf_reconciliation_state();
         if (($input['revision'] ?? null) !== $state['revision']) cf_json(['error' => 'Reconciliation changed in another session. Reload the list and try again.'], 409);
         $action = $input['action'];
-        if ($action === 'mortgage_update') {
+        if ($action === 'reserve_pots') {
+            $index = cf_reconciliation_index();
+            $catalog = [];
+            foreach ($index['accounts'] as $account) foreach ($account['pot_catalog'] ?? [] as $pot) {
+                $catalog[$pot['id']] = ['bank_id' => $account['id'], 'deleted' => $pot['deleted'] ?? false];
+            }
+            $input_reserves = $input['reserves'] ?? null;
+            if (!is_array($input_reserves) || array_values($input_reserves) !== $input_reserves || count($input_reserves) > 100) cf_json(['error' => 'Choose valid Monzo pots to reserve.'], 422);
+            $reserves = [];
+            foreach ($input_reserves as $item) {
+                if (!is_array($item)) cf_json(['error' => 'Choose a valid Monzo pot.'], 422);
+                $id = $item['id'] ?? null;
+                $label = trim(is_string($item['label'] ?? null) ? $item['label'] : '');
+                $since = $item['since'] ?? '';
+                if (!is_string($id) || !isset($catalog[$id]) || isset($reserves[$id]) ||
+                    ($catalog[$id]['deleted'] && !isset($state['reserved_monzo_pots'][$id])) ||
+                    $label === '' || strlen($label) > 100 || !cf_date($since) || $since > $index['as_of']) {
+                    cf_json(['error' => 'Choose an imported pot, a name, and a reserve start date within the recorded period.'], 422);
+                }
+                $reserves[$id] = ['bank_id' => $catalog[$id]['bank_id'], 'label' => $label, 'since' => $since];
+            }
+            $state['reserved_monzo_pots'] = $reserves;
+        } elseif ($action === 'mortgage_update') {
             $id = $input['id'] ?? '';
             $terms = $input['terms'] ?? null;
             if (!is_string($id) || !isset($state['mortgages'][$id]) || !is_array($terms)) cf_json(['error' => 'Choose an existing mortgage.'], 422);
@@ -351,6 +373,6 @@ function cf_reconciliation_api(): void
         $worker = cf_read('monzo-reconciliation-status.json', []);
         cf_json(['revision' => $state['revision'], 'applied_revision' => $snapshot['reconciliation_revision'] ?? null, 'ready' => isset($index['reconciliation_revision']), 'worker_status' => ($worker['revision'] ?? null) === $state['revision'] ? ($worker['status'] ?? '') : '']);
     }
-    if (in_array($action, ['save', 'add_category', 'add_salary', 'mortgage_update'], true)) cf_json(cf_reconciliation_save($input));
+    if (in_array($action, ['save', 'add_category', 'add_salary', 'mortgage_update', 'reserve_pots'], true)) cf_json(cf_reconciliation_save($input));
     cf_json(['error' => 'Invalid reconciliation action.'], 422);
 }

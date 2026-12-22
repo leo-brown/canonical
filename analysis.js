@@ -7,7 +7,9 @@
   'use strict';
   function summarize(months, closing) {
     if (!months.length) return { minimum: 0, lowIndex: 0, recoveryIndex: -1 };
-    const minimum = Math.min(...closing),
+    const known = closing.filter(Number.isFinite);
+    if (!known.length) return { minimum: 0, lowIndex: -1, recoveryIndex: -1 };
+    const minimum = Math.min(...known),
       lowIndex = closing.indexOf(minimum),
       recoveryIndex =
         minimum < 0 ? closing.findIndex((v, i) => i > lowIndex && v > 0) : closing.findIndex((v) => v > 0);

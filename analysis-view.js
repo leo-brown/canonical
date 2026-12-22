@@ -5,7 +5,7 @@
     create(deps) {
       const { $, money, monthName, dateName, esc, getState, reviewLoanTerms } = deps;
       const baseBasis = $('analysis-panel').querySelector('.analysis-basis').textContent;
-      const toggleable = new Set(['revenue', 'expenditure', 'cash', 'payments', 'financing']);
+      const toggleable = new Set(['revenue', 'expenditure', 'cash', 'cash-total', 'cash-reserve', 'payments', 'financing']);
       const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
       const canToggle = id => toggleable.has(id) || spendingId(id) || (typeof id === 'string' && id.startsWith('bank-'));
       const spendingColours = ['#26776a', '#5d8f32', '#be598c', '#535da5', '#00869c', '#6d7872', '#9b6a2d', '#c48720'];
@@ -187,10 +187,26 @@
         debt = CanonicalProjections.debt(actuals, plan, model, loanEvidence);
         const accountBalances = CanonicalAccountBalances.closing(actuals, model);
         const combinedCash = CanonicalAccountBalances.combined(actuals, model);
-        const cashLabel = accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
-        const known = model.months.map((month, i) => ({month, value: combinedCash[i]})).filter(point => Number.isFinite(point.value));
+        const reserves = actuals.reserved_cash || [];
+        const hasReserves = reserves.length > 0;
+        const availableCash = hasReserves ? CanonicalAccountBalances.available(actuals, model) : combinedCash;
+        const cashLabel = hasReserves ? 'Available household cash' : accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
+        const known = model.months.map((month, i) => ({month, value: availableCash[i]})).filter(point => Number.isFinite(point.value));
+        const reserveSummary = $('analysis-reserve-summary');
+        reserveSummary.hidden = !hasReserves;
+        if (hasReserves) {
+          const total = reserves.reduce((sum, item) => sum + Math.round(item.balance * 100), 0) / 100;
+          reserveSummary.replaceChildren();
+          const currency = new Intl.NumberFormat('en-GB', {style:'currency', currency:'GBP'});
+          const summary = document.createElement('strong');
+          summary.textContent = reserves.map(item => item.label + ' · ' + item.pot_name + ' · ' + currency.format(item.balance)).join(' · ');
+          const context = document.createElement('span');
+          context.textContent = 'Reserved for separate use. Available household cash today: ' + currency.format(actuals.cash - total) + '.';
+          reserveSummary.append(summary, context);
+        }
         $('analysis-panel').querySelector('.analysis-basis').textContent =
           (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
+          (hasReserves ? ' Available household cash deducts the reserved pots. Forecasts hold the latest reserved balance aside until the next bank refresh.' : '') +
           ' Expenditure covers net spending, bills, taxes, capital costs and financing payments.' +
           (actuals.provider === 'monzo' && actuals.workspace_preset === 'personal' ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments. Linked loan reimbursements offset financing expenditure.' : '') +
           (model.equityInfo
@@ -212,12 +228,12 @@
         const stats = known.length ? CanonicalAnalysis.summarize(known.map(point => point.month), known.map(point => point.value)) : null;
         const milestone = renderDebtMilestone();
         $('analysis-summary').innerHTML = stats
-          ? `<article class="analysis-metric"><span>Lowest cash point</span><strong><time class="analysis-date" datetime="${known[stats.lowIndex].month}">${monthName(known[stats.lowIndex].month)}</time></strong><small><span class="analysis-metric-amount ${stats.minimum < 0 ? 'negative' : ''}">${money(stats.minimum)}</span> · month-end balance</small></article><article class="analysis-metric"><span>First cash-positive date</span><strong class="${stats.recoveryIndex < 0 ? 'analysis-metric-message' : ''}">${stats.recoveryIndex < 0 ? 'None' : monthName(known[stats.recoveryIndex].month)}</strong><small>${stats.minimum >= 0 ? 'Cash stays above zero in this view' : 'First positive month-end after the lowest point'}</small></article>`
+          ? `<article class="analysis-metric"><span>${hasReserves ? 'Lowest available cash point' : 'Lowest cash point'}</span><strong><time class="analysis-date" datetime="${known[stats.lowIndex].month}">${monthName(known[stats.lowIndex].month)}</time></strong><small><span class="analysis-metric-amount ${stats.minimum < 0 ? 'negative' : ''}">${money(stats.minimum)}</span> · month-end balance</small></article><article class="analysis-metric"><span>${hasReserves ? 'First available cash-positive date' : 'First cash-positive date'}</span><strong class="${stats.recoveryIndex < 0 ? 'analysis-metric-message' : ''}">${stats.recoveryIndex < 0 ? 'None' : monthName(known[stats.recoveryIndex].month)}</strong><small>${stats.minimum >= 0 ? 'Cash stays above zero in this view' : 'First positive month-end after the lowest point'}</small></article>`
           : '<article class="analysis-metric"><span>Combined cash</span><strong class="analysis-metric-message">History unavailable</strong><small>Individual account balances are shown where available.</small></article>';
         $('analysis-summary').insertAdjacentHTML('beforeend', `<article class="analysis-metric analysis-debt-milestone"><span>Debt-free date</span><strong class="${milestone.message ? 'analysis-metric-message' : ''}">${milestone.value}</strong><small>${esc(milestone.detail)}</small></article>`);
-        const endMonth = model.months.at(-1), endCash = combinedCash.at(-1);
+        const endMonth = model.months.at(-1), endCash = availableCash.at(-1);
         $('analysis-summary').insertAdjacentHTML('beforeend',
-          `<article class="analysis-metric"><span>Cash on hand at end of projection</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
+          `<article class="analysis-metric"><span>${hasReserves ? 'Available cash at end of projection' : 'Cash on hand at end of projection'}</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
         renderFinancingStatus();
 
         const financingPayments = CanonicalAnalysis.financingPayments(model).netValues;
@@ -227,7 +243,11 @@
           { id: 'revenue', label: accountBalances.length ? 'Income' : 'Revenue', values: CanonicalAccountBalances.combined(actuals, model, model.values.get('sales') || model.months.map(() => 0)) },
           { id: 'expenditure', label: 'Expenditure', values: CanonicalAccountBalances.combined(actuals, model, CanonicalAnalysis.expenditure(model, financingPayments)) },
           ...spending.primary,
-          { id: 'cash', label: cashLabel, values: combinedCash },
+          { id: 'cash', label: cashLabel, values: availableCash },
+          ...(hasReserves ? [
+            { id: 'cash-total', label: 'Total closing cash', values: combinedCash },
+            { id: 'cash-reserve', label: 'Reserved cash', values: CanonicalAccountBalances.reserved(actuals, model) },
+          ] : []),
           {
             id: 'payments',
             label: reimbursed ? 'Financing payments (net)' : 'Financing payments',
@@ -257,7 +277,7 @@
             ),
           });
         }
-        balanceLineIds = series.filter(s => s.id === 'cash' || s.id === 'financing' || s.account).map(s => s.id);
+        balanceLineIds = series.filter(s => ['cash','cash-total','cash-reserve','financing'].includes(s.id) || s.account).map(s => s.id);
         $('analysis-spending-focus').textContent = balanceLineIds.every(id => hiddenSeries.has(id)) ? 'Show balances' : 'Focus on spending';
         renderLegend($('analysis-legend'), series);
         const visibleSeries = [...series, ...spending.groups, ...spending.components].filter(s => visible(s.id));
@@ -433,7 +453,7 @@
           'debt_free',
         ]);
         for (const event of root.CanonicalAnalysisEvents?.collect(
-          model,
+          actuals.reserved_cash?.length ? { ...model, closing: CanonicalAccountBalances.available(actuals, model) } : model,
           debt,
           loanEvidence?.agreements || [],
         ) || []) {

@@ -232,6 +232,27 @@ class ModuleApi(unittest.TestCase):
         self.assertFalse(partial['history_complete'])
         self.assertEqual(partial['transactions'], 1)
 
+    def test_monzo_reserved_pots_saved_independently_of_bank_balance(self):
+        import hashlib
+        import ledger
+        config_file=self.work/'config.json';config=json.loads(config_file.read_text());config['modules']['monzo']['enabled']=True;config_file.write_text(json.dumps(config))
+        state=self.work/'data'
+        ledger.publish_ledger(state, {'as_of':'2025-01-20','xero_updated':'2025-01-20T12:00:00Z','provider':'monzo','reconciliation_revision':0,
+            'accounts':[{'id':'acc_personal','name':'Personal','current':True,'balance':500,'opening':500,'key':hashlib.sha256(b'personal').hexdigest()[:24],
+                         'months':{},'rows':{},'pot_catalog':[{'id':'pot_a','name':'Reserve','balance':10000,'currency':'GBP','deleted':False}]}]})
+        status, settings=self.request('settings');self.assertEqual(status,200)
+        self.assertEqual(settings['monzo']['pots'][0]['balance'],100)
+        payload={'action':'reserve_pots','revision':0,'reserves':[{'id':'pot_a','label':'Protected savings','since':'2025-01-01'}]}
+        status,result=self.request('monzo-reconciliation',payload);self.assertEqual(status,200,result)
+        self.assertEqual(result['revision'],1)
+        _, settings=self.request('settings')
+        self.assertEqual(settings['monzo']['reserved_pots']['pot_a']['bank_id'],'acc_personal')
+        self.assertEqual(self.request('monzo-reconciliation',payload)[0],409)
+        self.assertEqual(self.request('monzo-reconciliation',{**payload,'revision':1,'reserves':[{'id':'unknown','label':'Other','since':'2025-01-01'}]})[0],422)
+        self.assertEqual(self.request('monzo-reconciliation',{**payload,'revision':1,'reserves':[]})[0],200)
+        _, settings=self.request('settings');self.assertEqual(settings['monzo']['reserved_pots'],{})
+        self.assertEqual(json.loads((state/'ledger-index.json').read_text())['accounts'][0]['balance'],500)
+
     def test_monzo_main_account_change_during_pending_import_uses_valid_snapshot(self):
         config_file = self.work/'config.json'
         config = json.loads(config_file.read_text())

@@ -33,9 +33,14 @@ function cf_monzo_public(array $config): array
     $accounts = cf_read('monzo-accounts.json', []);
     $ledger = cf_read('ledger-index.json', []);
     $history = [];
+    $pots = [];
     if (($ledger['provider'] ?? '') === 'monzo') {
         foreach ($ledger['accounts'] ?? [] as $account) {
             $months = $account['months'] ?? [];
+            foreach ($account['pot_catalog'] ?? [] as $pot) $pots[] = [
+                'id' => $pot['id'], 'name' => $pot['name'], 'balance' => $pot['balance'] / 100,
+                'bank_id' => $account['id'], 'bank_name' => $account['name'], 'deleted' => $pot['deleted'] ?? false,
+            ];
             $first = $months ? min(array_keys($months)) : null;
             $history[$account['id']] = [
                 'history_from' => $account['coverage_start'] ?? ($first ? $first . '-01' : null),
@@ -65,6 +70,7 @@ function cf_monzo_public(array $config): array
         unset($account['history_since'], $account['zero_before_opening']);
     }
     unset($account);
+    $reconciliation = cf_read('monzo-reconciliation.json', []);
     return [
         'client_id' => $m['client_id'] ?? '',
         'secret_configured' => !empty($m['client_secret']),
@@ -78,6 +84,10 @@ function cf_monzo_public(array $config): array
         'category_overrides' => (object) ($m['category_overrides'] ?? []),
         'connected' => cf_monzo_connected($config),
         'accounts' => $accounts,
+        'pots' => $pots,
+        'pots_as_of' => $ledger['as_of'] ?? null,
+        'reserve_revision' => $reconciliation['revision'] ?? 0,
+        'reserved_pots' => (object) ($reconciliation['reserved_monzo_pots'] ?? []),
         'status' => ($config['modules']['monzo']['enabled'] ?? false) ? (cf_read('sync-status.json', [])['message'] ?? '') : '',
         'job' => ($config['modules']['monzo']['enabled'] ?? false) ? (cf_read('sync-status.json', [])['status'] ?? 'idle') : 'idle',
     ];
