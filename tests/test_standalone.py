@@ -62,6 +62,16 @@ class BlankInstall(unittest.TestCase):
                 initializer.initialize(root / 'config.json', data)
             self.assertFalse((root / 'config.json').exists())
 
+    def test_private_account_selection_and_categories(self):
+        settings = {'xero': {'cash_account_ids': ['a','b'], 'historical_cash_account_ids': ['b'], 'account_categories': {'42':'people_tax'}, 'loan_accounts': {'77':'Example lender'}}}
+        accounts = [{'AccountID':id,'Name':name,'Type':'BANK'} for id,name in [('a','Checking'),('b','Legacy'),('c','Unmanaged')]]
+        with patch('runtime.config', return_value=settings):
+            actuals.configure_accounts(accounts)
+            self.assertEqual(actuals.CASH_NAMES, {'Checking'})
+            self.assertEqual(actuals.HISTORICAL_CASH_NAMES, {'Legacy'})
+            self.assertEqual(actuals.category({'Code':'42','Type':'EXPENSE'}, -1), 'people_tax')
+            self.assertEqual(actuals.LOAN_CODES, {'77':'Example lender'})
+
     def test_bank_names_are_discovered_not_seeded(self):
         accounts = [
             {'AccountID':'a','Name':'Checking','Type':'BANK','CurrencyCode':'GBP'},
