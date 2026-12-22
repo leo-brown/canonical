@@ -197,7 +197,7 @@
           : `<p>No recorded payments in this ${data.month ? 'month' : 'year'}.</p>`;
         const category = g.id.startsWith(categoryPrefix) ? g.id.slice(categoryPrefix.length) : '';
         const link = data.month && category ? `<a class="spending-reconcile-link" href="?${esc(new URLSearchParams({ view: 'reconcile', month: data.month, category, status: 'all' }).toString())}">View transactions</a>` : '';
-        return `<details data-transient><summary>${esc(g.label)}</summary><div class="spending-payees">${payees}${link}</div></details>`;
+        return `<details data-transient><summary>${esc(g.label)}</summary>${link}<div class="spending-payees">${payees}</div></details>`;
       }
       $('spending-year-body').innerHTML = data.breakdown.map(section => {
         const heading = `<tr class="spending-group-total"><th scope="row">${esc(section.label)}</th>${cells(section)}</tr>`;

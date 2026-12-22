@@ -40,11 +40,12 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-group-total { font-weight:700; background:#f0f5f0; }
 .spending-grand-total { background:var(--ink); color:white; font-weight:700; }
 .spending-category th { font-weight:400; padding-left:22px; }
+.spending-category td { vertical-align:top; }
 .spending-category summary { cursor:pointer; font-weight:500; }
 .spending-payees { padding:8px 0 0 14px; font-size:12px; color:var(--muted); max-height:280px; overflow:auto; }
 .spending-payees div { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:3px 0; }
 .spending-payees b { white-space:nowrap; font-weight:600; }
-.spending-reconcile-link { display:inline-block; margin-top:8px; font-weight:600; color:var(--ink); }
+.spending-reconcile-link { display:inline-block; margin:8px 0 0 14px; font-size:12px; font-weight:600; color:var(--ink); }
 @media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .spending-metrics article { padding:12px; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } }
 
 .retirement-asset { display:grid; grid-template-columns:1fr auto; gap:12px; align-items:start; }
