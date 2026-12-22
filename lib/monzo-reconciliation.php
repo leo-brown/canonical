@@ -100,6 +100,7 @@ function cf_reconciliation_assignment(array $row, array $state): array
     foreach ($state['merchant_patterns'] as $pattern => $category) {
         if (cf_reconciliation_contains($row['description'], $pattern)) return ['category' => cf_reconciliation_category($category), 'status' => 'rule'];
     }
+    if (($row['source'] ?? 'Monzo') !== 'Monzo' && str_starts_with($base, 'salary:') && isset($state['salary_sources'][substr($base, 7)])) return ['category' => $base, 'status' => 'confirmed', 'rule_kind' => 'statement_category', 'reason' => 'Company payer identified in bank statement'];
     $suggestion = $base;
     $reason = 'Monzo category';
     if ($row['amount'] > 0 && stripos($row['bank_name'], 'personal') !== false) {

@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 7
+RECONCILIATION_VERSION = 8
 
 
 def canonical_category(category):
@@ -94,6 +94,7 @@ def classify(row, state, catalog):
                        _rule_category=rule or base, _root='sales', transfer=False,
                        reconciliation_status='confirmed', reconciliation_rule_kind='income_attribution')
             return
+    statement_source = row.get('source') != 'Monzo' and category == base and category.startswith('salary:') and category in catalog
     root = category_info(category, catalog)['root']
     row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=rule or base, _root=root, transfer=root == 'other',
-               reconciliation_status='confirmed' if decision else 'rule' if rule else 'pending')
+               reconciliation_status='confirmed' if decision or statement_source else 'rule' if rule else 'pending')

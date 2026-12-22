@@ -52,6 +52,17 @@ function render(data) {
     ...data.plexus,
   }))
     if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value;
+  const statementAccounts = (data.bank_accounts || []).filter(account => account.source === 'statement');
+  const statementSection = document.getElementById('statement-settings');
+  const statementList = document.getElementById('statement-account-list');
+  statementSection.hidden = !statementAccounts.length;
+  statementList.replaceChildren();
+  for (const account of statementAccounts) {
+    const row = document.createElement('p');
+    const balance = new Intl.NumberFormat('en-GB', {style:'currency',currency:'GBP'}).format(account.balance);
+    row.textContent = `${account.name} · ${balance} · statement history ${account.coverage_start} to ${account.statement_as_of}`;
+    statementList.append(row);
+  }
   const monzo = data.monzo || {};
   savedMonzo = monzo;
   for (const name of ['client_id', 'redirect_uri', 'report_start'])

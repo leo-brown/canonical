@@ -82,7 +82,7 @@ function cf_ledger_response(array $query, string $search = ''): array
             foreach ($read($a, $month) as $r) {
                 // Transfers between managed accounts are not aggregate income or spending.
                 // Filter before totals and pagination; individual statements retain each leg.
-                if ($bank === 'all' && !empty($r['internal_transfer'])) continue;
+                if ($bank === 'all' && !empty($r['internal_transfer']) && (empty($r['statement_transfer_date']) || $r['statement_transfer_date'] === $r['date'])) continue;
                 if ($r['date'] >= $from && $r['date'] <= $to) {
                     $r['bank_name'] = $a['name'];
                     $bucket[] = $r;

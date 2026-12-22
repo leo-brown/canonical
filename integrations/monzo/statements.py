@@ -16,6 +16,7 @@ def include_statements(accounts, rows, state, as_of):
     for row in rows:
         if row.pop('statement_transfer', False):
             row.update(internal_transfer=False, managed_transfer=False)
+            row.pop('statement_transfer_date', None)
     for key, statement in registered.items():
         start, end = statement['coverage_start'], statement['as_of']
         if end > as_of:
@@ -38,7 +39,7 @@ def include_statements(accounts, rows, state, as_of):
             linked = monzo.get(entry.get('linked_id'))
             paired = bool(linked and linked['_cents'] == -amount and abs((date.fromisoformat(linked['date'])-date.fromisoformat(day)).days) <= 2 and not linked['internal_transfer'])
             if paired:
-                linked.update(internal_transfer=True, managed_transfer=True, statement_transfer=True)
+                linked.update(internal_transfer=True, managed_transfer=True, statement_transfer=True, statement_transfer_date=day)
             rows.append({'id': f'Statement:{key}:{source_id}', 'source_id': source_id, 'bank_id': key,
                          'date': day, 'created': created.astimezone(timezone.utc).isoformat(timespec='microseconds'),
                          'amount': amount / 100, '_cents': amount, 'description': description[:250],
@@ -47,5 +48,6 @@ def include_statements(accounts, rows, state, as_of):
                          'invoice_id': None, 'invoice_type': None, 'planned_date': None,
                          'transfer': paired, 'internal_transfer': paired, 'managed_transfer': paired,
                          'transfer_id': linked['id'] if paired else None, 'statement_transfer': paired,
+                         'statement_transfer_date': linked['date'] if paired else None,
                          'reconciled': True, 'mortgage_match': entry.get('loan_id')})
     return accounts, rows
