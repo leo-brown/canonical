@@ -27,6 +27,9 @@ if (!defined('CASHFLOW_ROOT')) {
           <path d="M5 3h11v14H5zM3 6h4M3 10h4M3 14h4M10 7h3M10 11h3" /></svg
         ><span>Ledger</span></button
       >
+<?php if ((cf_modules()['monzo']['enabled'] ?? false) && (cf_modules()['household']['enabled'] ?? false)): ?>
+<button type="button" data-tab="spending" data-module="household"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16h14M5 16V9m5 7V4m5 12v-6" /></svg><span>Spending</span></button>
+<?php endif; ?>
 <?php if (cf_modules()['monzo']['enabled'] ?? false): ?>
 <button type="button" data-tab="reconcile"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h10M3 10h7m-7 5h5m4-3 2 2 4-5" /></svg><span>Reconciliation</span></button>
 <?php endif; ?>

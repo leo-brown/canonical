@@ -79,6 +79,15 @@ class MonzoActuals(unittest.TestCase):
         self.assertTrue(line['suggestion']['loan']['open_ended'])
         self.assertEqual(line['cash_events'][0]['amount'],-178.67)
 
+    def test_household_policy_suppresses_variable_merchants_and_keeps_fixed_payees(self):
+        bank = account('acc_a', 'Personal', 50000, tx('a', -1000, 'shopping', 'Example shop'), tx('b', -2000, 'bills', 'Example bill'))
+        snapshot, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation={
+            'household_forecast_policy': {'variable_roots': ['cogs', 'operating'], 'fixed_payees': ['Example bill']}})
+        lines = {n['label']: n for n in snapshot['nodes'] if n['kind'] == 'line'}
+        self.assertEqual(lines['Example shop']['suggestion']['frequency'], 'excluded')
+        self.assertEqual(lines['Example shop']['history']['2025-01'], -10)
+        self.assertNotEqual(lines['Example bill']['suggestion']['confidence'], 'Variable purchases are planned through the household category allowance')
+
     def test_statement_income_split_preserves_one_bank_receipt(self):
         bank = account('acc_a', 'Personal', 350000, tx('receipt', 350000, 'income', 'Example clearing account'))
         source_a, source_b = 'salary:company-a', 'salary:company-b'

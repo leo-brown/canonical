@@ -15,6 +15,14 @@ These changes build on canonical commit `0bdcaf1`. The Monzo provider is optiona
 - Monzo workspaces can store tracked mortgages inside the optional private reconciliation state (`mortgages`). Account identifiers and matching references remain private. The worker allocates matching bank repayments to a distinct loan row without duplicating existing cash movements; the derived snapshot exposes the masked account, entered balance/date, estimated balance, payment terms, fixed-rate expiry, optional follow-on rate, property value and early repayment charge. The shared loan schedule supports optional rate resets, open-ended interest-only family loans, and a separate bank-funding amount. Exact Monzo financing cash events backfill the historical financing graph; existing fixed-rate Xero rules retain their previous behaviour. The Loans section provides an editor for the entered mortgage terms. No mortgages are seeded into business source or sample configuration. Project reporting also supports optional private `external_project_payments` for direct-paid contribution evidence; these affect project totals only, and do not create Monzo bank movements.
 - XLSX exports support multiple closing balance rows and missing balance cells. The export protocol remains version 1. Business/Xero exports continue to contain their usual opening and combined closing cash rows.
 
+## Statement and household data additions
+
+Optional `statement_accounts` and `income_attributions` in the private Monzo reconciliation file register supplemental statements and references that match clearing-account transfers. An imported statement account preserves its last reported balance and date. Contractual-balance personal loans display the documented APR and reduce their interest-inclusive statement balance by recorded instalments. The existing Xero schedule and data contracts continue to apply to business workspaces.
+
+Personal workspaces can store an optional `household_forecast_policy` with `variable_roots` and `fixed_payees`. Variable purchases use category budget rules, with individually saved forecast assumptions taking precedence. The **Spending** tab summarizes net actual outgoings by calendar year and compares them with the next twelve months of modelled costs. Optional `attention` flags in reconciliation are separate from transaction categories. The priority view lists large unconfirmed general entries and explicitly flagged items by absolute amount.
+
+Run the [post-pull upgrade](../INSTALL.md) for existing installations. No Xero actuals or saved rule migration is required for these optional household fields.
+
 ## Deploy to an existing business installation
 
 1. Back up the private configuration and data directory using the normal private backup process. Keep the Xero cache and saved forecast rules with their existing deployment.

@@ -98,4 +98,4 @@ Personal categories include income from companies, groceries, transport, housing
 
 The family workspace includes an optional protected household cash buffer. Set the target in Settings: Analysis reports the first month below it and the lowest remaining safety margin. This is a threshold, never an expense or a change to bank cash. Only one household workspace is modelled; member permissions and foreign-currency consolidation are not included.
 
-For existing installations, see [Monzo and personal-account upgrade notes](docs/UPGRADE-MONZO-ACCOUNTS.md) for data compatibility and migration steps.
+For an existing installation, use the [post-pull upgrade instructions and tool](INSTALL.md). See [data compatibility details](docs/UPGRADE-MONZO-ACCOUNTS.md) for optional Monzo features.

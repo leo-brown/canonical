@@ -713,6 +713,7 @@ const renderPanel = CanonicalViewRendering.panels({
   forecast: () => forecastTable.render(),
   ledger: () => ledgerView.render(),
   reconcile: () => reconciliationView?.render(actuals),
+  spending: () => spendingView.render(),
   recurring: () => renderRecurring(),
   models: () => renderModels(),
   director: () => directorPayView.render(),
@@ -750,6 +751,7 @@ function switchTab(tab, bringIntoView = false) {
   const target = document.querySelector('[data-tab="' + tab + '"]');
   if (target?.dataset.module && !providerModules[target.dataset.module]?.active) tab = 'analysis';
   if (tab === 'reconcile' && !providerModules.monzo?.enabled) tab = 'analysis';
+  if (tab === 'spending' && (!target || actuals?.provider !== 'monzo')) tab = 'analysis';
   if (!$('forecast-panel').hidden)
     forecastPosition = {
       left: $('forecast-scroll').scrollLeft,
@@ -770,6 +772,7 @@ function switchTab(tab, bringIntoView = false) {
     'forecast',
     'ledger',
     'reconcile',
+    'spending',
     'bills',
     'recurring',
     'models',
@@ -1283,6 +1286,8 @@ const directorPayView = CanonicalDirectorPayUI.create({
     }
   },
 });
+const spendingView = CanonicalHouseholdSpending.create({ $, esc, money, getState: () => ({ actuals, plan, model }),
+  forecast: (snapshot, rules) => R.forecast(snapshot, rules, { start: R.monthAdd(snapshot.as_of, 1), horizon:12 }) });
 const costReviewView = CanonicalCostReview.create({
   getState: () => ({ plan }),
   $,
@@ -1418,6 +1423,7 @@ if (!checksView && $('run-checks'))
       'forecast',
       'ledger',
       'reconcile',
+      'spending',
       'bills',
       'recurring',
       'models',
@@ -1431,7 +1437,9 @@ if (!checksView && $('run-checks'))
     if (actuals.loans?.some(loan => loan.mortgage) && activeLoanTab === 'offers') activeLoanTab = 'existing';
     if (requestedView.get('view') === 'loans') { activeTab = 'loans'; activeLoanTab = 'existing'; }
     if (requestedView.get('view') === 'reconcile' && providerModules.monzo?.enabled) activeTab = 'reconcile';
+    if (requestedView.get('view') === 'spending' && actuals.provider === 'monzo' && providerModules.household?.active) activeTab = 'spending';
     if (activeTab === 'reconcile' && !providerModules.monzo?.enabled) activeTab = 'analysis';
+    if (activeTab === 'spending' && (actuals.provider !== 'monzo' || !providerModules.household?.active)) activeTab = 'analysis';
     render();
     switchTab(activeTab);
     if (savedView?.scroll) {

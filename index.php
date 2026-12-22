@@ -26,6 +26,7 @@ function cf_asset(string $file): string
 <link rel="stylesheet" href="<?php echo cf_asset('valuation.css'); ?>">
 <link rel="stylesheet" href="<?php echo cf_asset('strategy.css'); ?>">
 <link rel="stylesheet" href="<?php echo cf_asset('reconcile.css'); ?>">
+<link rel="stylesheet" href="<?php echo cf_asset('household-spending.css'); ?>">
 <?php foreach (cf_frontend_scripts() as $script): ?>
 <script src="<?php echo cf_asset($script); ?>" defer></script>
 <?php endforeach; ?>

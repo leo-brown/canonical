@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'income_attributions' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'income_attributions' => [], 'attention' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -124,6 +124,16 @@ function cf_reconciliation_assignment(array $row, array $state): array
     return ['category' => $suggestion, 'status' => 'pending', 'reason' => $reason];
 }
 
+function cf_reconciliation_attention(array $row, array $assignment, array $state): string
+{
+    if ($assignment['status'] === 'automatic') return '';
+    if (!empty($state['attention'][$row['id']])) return (string) $state['attention'][$row['id']];
+    if ($assignment['status'] === 'pending' && abs($row['amount']) >= 100 && in_array($assignment['category'], ['general', 'income', 'expenses'], true)) {
+        return 'Large payment with an unconfirmed general category';
+    }
+    return '';
+}
+
 function cf_reconciliation_list(array $input): array
 {
     $state = cf_reconciliation_state();
@@ -137,7 +147,7 @@ function cf_reconciliation_list(array $input): array
     $category_filter = $input['category'] ?? '';
     $offset = filter_var($input['offset'] ?? 0, FILTER_VALIDATE_INT);
     if (!is_string($bank) || ($bank !== 'all' && !in_array($bank, array_column($index['accounts'], 'id'), true)) ||
-        !in_array($status, ['all', 'pending', 'reviewed', 'automatic'], true) || !in_array($direction, ['all','in','out'], true) ||
+        !in_array($status, ['all', 'attention', 'pending', 'reviewed', 'automatic'], true) || !in_array($direction, ['all','in','out'], true) ||
         !is_string($search) || strlen($search) > 400 || !is_string($month) || ($month !== '' && !cf_date($month . '-01')) ||
         !is_string($category_filter) || strlen($category_filter) > 100 || $offset === false || $offset < 0 || $offset > 1000000) {
         cf_json(['error' => 'Choose a valid reconciliation filter.'], 422);
@@ -148,7 +158,7 @@ function cf_reconciliation_list(array $input): array
     $amount_out = 0;
     $projects = [];
     $category_filter = cf_reconciliation_category($category_filter);
-    $counts = ['pending' => 0, 'reviewed' => 0, 'automatic' => 0];
+    $counts = ['pending' => 0, 'reviewed' => 0, 'automatic' => 0, 'attention' => 0];
     $ready = isset($index['reconciliation_revision']);
     if ($ready) foreach (cf_reconciliation_rows($index, $bank, $month) as $row) {
         $assignment = cf_reconciliation_assignment($row, $state);
@@ -163,16 +173,23 @@ function cf_reconciliation_list(array $input): array
         $group = in_array($assignment['status'], ['confirmed', 'rule'], true) ? 'reviewed' : $assignment['status'];
         if ($search !== '' && !cf_ledger_matches($row, trim($search)) && !cf_reconciliation_contains($catalog[$assignment['category']]['label'] ?? $assignment['category'], trim($search))) continue;
         $counts[$group]++;
-        if ($status !== 'all' && $status !== $group) continue;
+        $attention = cf_reconciliation_attention($row, $assignment, $state);
+        if ($attention !== '') $counts['attention']++;
+        if ($status === 'attention' ? $attention === '' : ($status !== 'all' && $status !== $group)) continue;
         if ($row['amount'] > 0) $amount_in += (int) round($row['amount'] * 100);
         else $amount_out += (int) round(-$row['amount'] * 100);
-        if ($count >= $offset && count($rows) < 50) {
+        if ($status === 'attention' || ($count >= $offset && count($rows) < 50)) {
             $rows[] = ['id' => $row['id'], 'date' => $row['date'], 'bank_name' => $row['bank_name'], 'description' => $row['description'],
                 'reference' => $row['reference'] ?? '', 'amount' => $row['amount'], 'base_category' => cf_reconciliation_category($row['base_category'] ?? $row['category']),
                 'category' => $assignment['category'], 'status' => $assignment['status'], 'reason' => $assignment['reason'] ?? '',
-                'rule_kind' => $assignment['rule_kind'] ?? '', 'source_label' => $assignment['source_label'] ?? '', 'can_remember_account' => !empty($row['reconciliation_counterparty'])];
+                'rule_kind' => $assignment['rule_kind'] ?? '', 'source_label' => $assignment['source_label'] ?? '', 'can_remember_account' => !empty($row['reconciliation_counterparty']),
+                'attention' => $attention, 'flagged' => !empty($state['attention'][$row['id']])];
         }
         $count++;
+    }
+    if ($status === 'attention') {
+        usort($rows, fn($a,$b) => abs($b['amount']) <=> abs($a['amount']) ?: strcmp($b['date'], $a['date']) ?: strcmp($a['id'], $b['id']));
+        $rows = array_slice($rows, $offset, 50);
     }
     if ($bank === 'all') foreach ($state['external_project_payments'] as $entry) {
         $key = $entry['category'] ?? '';
@@ -248,6 +265,12 @@ function cf_reconciliation_save(array $input): array
                 $matched[$id] = true;
                 $assignment = cf_reconciliation_assignment($row, $state);
                 if ($assignment['status'] === 'automatic') cf_json(['error' => 'Paired account and pot transfers are already reconciled automatically.'], 422);
+                if (array_key_exists('flag', $change)) {
+                    if (!is_bool($change['flag'])) cf_json(['error' => 'Choose a review flag.'], 422);
+                    if ($change['flag']) $state['attention'][$id] = 'Flagged for review';
+                    else unset($state['attention'][$id]);
+                    continue;
+                }
                 if (!empty($change['clear'])) {
                     if (($assignment['rule_kind'] ?? '') === 'income_attribution') unset($state['income_attributions'][$id]);
                     elseif ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
@@ -265,6 +288,7 @@ function cf_reconciliation_save(array $input): array
                 if (is_string($category)) $category = cf_reconciliation_category($category);
                 if (!is_string($category) || (!isset($catalog[$category]) && $category !== cf_reconciliation_category($row['base_category'] ?? $row['category'])) ||
                     (strpos($category, 'salary') === 0 && $row['amount'] <= 0)) cf_json(['error' => 'Choose a valid category. Salary requires a receipt.'], 422);
+                unset($state['attention'][$id]);
                 if (!empty($change['remember'])) {
                     $bank_scope = ($change['remember_scope'] ?? '') === 'counterparty';
                     if ($bank_scope && empty($row['reconciliation_counterparty'])) cf_json(['error' => 'This transaction has no bank account identifier to remember.'], 422);

@@ -30,6 +30,7 @@ function cf_frontend_scripts(): array
         'loan-details.js',
         'analysis.js',
         'household.js',
+        'household-spending.js',
         'projection-exceptions.js',
         'debt.js',
         'valuation.js',

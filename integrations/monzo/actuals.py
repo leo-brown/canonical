@@ -239,14 +239,20 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         if root != 'other':
             inflows[month] += max(0, amount)
             outflows[month] += max(0, -amount)
+    policy = reconciliation.get('household_forecast_policy') or {}
+    variable_roots = set(policy.get('variable_roots') or [])
+    fixed_payees = {' '.join(name.casefold().split()) for name in policy.get('fixed_payees') or []}
     for key, line in lines.items():
         history = histories[key]
         line['history'] = {month: amount / 100 for month, amount in sorted(history.items()) if amount}
         line['transactions'] = len(dates[key])
         line['last_seen'] = max(dates[key])
         line['suggestion'] = infer(history, dates[key], as_of)
-        if nodes[line['parent']]['parent'] == 'other':
+        root = nodes[line['parent']]['parent']
+        if root == 'other':
             line['suggestion'].update(frequency='excluded', base=0, confidence='Transfer: no automatic spending forecast')
+        elif root in variable_roots and ' '.join(line['label'].casefold().split()) not in fixed_payees:
+            line['suggestion'].update(frequency='excluded', base=0, confidence='Variable purchases are planned through the household category allowance')
     loans = []
     if mortgages:
         nodes.setdefault('monzo:category:mortgages', {'id':'monzo:category:mortgages','parent':'financing','label':'Mortgages','kind':'group'})

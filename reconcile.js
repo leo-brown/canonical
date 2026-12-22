@@ -11,7 +11,7 @@ let offset = 0, current = null, generation = 0, saving = false, pollTimer, loade
 let desiredCategory = typeof initialFilters.category === 'string' ? initialFilters.category : '';
 if (/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(initialFilters.month || '')) $('reconcile-month').value = initialFilters.month;
 if (['all','in','out'].includes(initialFilters.direction)) $('reconcile-direction').value = initialFilters.direction;
-if (['pending','reviewed','automatic','all'].includes(initialFilters.status)) $('reconcile-status').value = initialFilters.status;
+if (['attention','pending','reviewed','automatic','all'].includes(initialFilters.status)) $('reconcile-status').value = initialFilters.status;
 const rowControls = new Map();
 async function request(payload) {
   const response = await fetch(base + '/?api=monzo-reconciliation', {method:'POST', credentials:'same-origin', cache:'no-store', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(payload)});
@@ -55,7 +55,7 @@ function categorySelect(row) {
 function makeRow(row) {
   const tr = element('tr');
   const date = element('td', dates.format(new Date(row.date + 'T00:00:00Z'))); date.append(element('small',row.bank_name));
-  const description = element('td'); description.append(element('strong',row.description)); if(row.reference) description.append(element('small',row.reference));
+  const description = element('td'); description.append(element('strong',row.description)); if(row.reference) description.append(element('small',row.reference)); if(row.attention) description.append(element('small',row.attention,'reconcile-attention'));
   const amount = element('td', money.format(row.amount), row.amount > 0 ? 'amount-in' : 'amount-out');
   const category = element('td'); const action = element('td',undefined,'reconcile-row-buttons');
   if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small',row.reason || 'Automatically reconciled')); action.append(element('span',row.rule_kind==='mortgage'?'Mortgage repayment':'Transfer')); }
@@ -70,13 +70,14 @@ function makeRow(row) {
       const clear=element('button',row.status==='rule'?'Forget rule':'Clear'); clear.type='button';
       clear.onclick=()=>{if(row.status==='rule'&&!window.confirm('Forget the remembered category for matching payee transactions?')) return; saveChanges([{id:row.id,clear:true}]);};action.append(clear);
     }
+    const flag=element('button',row.flagged?'Remove flag':'Flag for review','reconcile-flag'); flag.type='button'; flag.onclick=()=>saveChanges([{id:row.id,flag:!row.flagged}]); action.append(flag);
     rowControls.set(row.id,{row,select,remember});
     select.onchange=updateConfirmButton;
   }
   tr.append(date,description,amount,category,action);return tr;
 }
 function updateConfirmButton() {
-  $('reconcile-confirm-page').disabled=![...rowControls.values()].some(({row,select})=>row.status==='pending'&&select.value!=='general');
+  $('reconcile-confirm-page').disabled=![...rowControls.values()].some(({row,select})=>row.status==='pending'&&!row.attention&&select.value!=='general');
 }
 function render(data) {
   current=data;
@@ -100,8 +101,8 @@ function render(data) {
     for(const item of data.projects[desiredCategory].external_items) external.append(element('p',dates.format(new Date(item.date+'T00:00:00Z'))+' · '+item.description+' · '+money.format(item.amount)+(item.provisional?' · provisional':'')));
   } else external.hidden=true;
   const summary=$('reconcile-summary');summary.replaceChildren();
-  for(const [label,key] of [['To review','pending'],['Reconciled','reviewed'],['Automatic matches','automatic']]) {
-    const item=element('article');item.append(element('span',label),element('strong',data.counts[key].toLocaleString('en-GB')));summary.append(item);
+  for(const [label,key] of [['Needs attention','attention'],['To review','pending'],['Reconciled','reviewed'],['Automatic matches','automatic']]) {
+    const item=element('article');item.append(element('span',label),element('strong',(data.counts[key]||0).toLocaleString('en-GB')));summary.append(item);
   }
   rowControls.clear();
   const tbody=$('reconcile-rows');tbody.replaceChildren(...data.rows.map(makeRow));
@@ -149,7 +150,7 @@ $('reconcile-filter-category').onchange=()=>{desiredCategory=$('reconcile-filter
 $('reconcile-prev').onclick=()=>{offset=Math.max(0,offset-50);load();};
 $('reconcile-next').onclick=()=>{offset+=50;load();};
 $('reconcile-confirm-page').onclick=()=>{
-  const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked,remember_scope:row.can_remember_account?'counterparty':'payee'}));
+  const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&!row.attention&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked,remember_scope:row.can_remember_account?'counterparty':'payee'}));
   if(changes.length) saveChanges(changes);
 };
 $('reconcile-category-form').onsubmit=event=>{event.preventDefault();const type=$('reconcile-category-type').value;saveChanges([],type==='salary'?'add_salary':'add_category',{name:$('reconcile-category-name').value,root:type});};
