@@ -2820,7 +2820,6 @@ main {
 .analysis-reserve-summary > span { color:var(--muted); }
 .analysis-cash-total { color:#648ab6; stroke:#648ab6; }
 .analysis-cash-reserve { color:#775aa4; stroke:#775aa4; }
-.analysis-line.analysis-cash-total { stroke-dasharray:5 3; }
 .analysis-cash {
   color: #2866c6;
   stroke: #2866c6;
@@ -2865,6 +2864,7 @@ main {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+.analysis-line.analysis-cash { stroke-width: 2.8; }
 .analysis-line.analysis-spend-without-property { stroke-dasharray: 7 4; }
 .analysis-dot {
   fill: white;

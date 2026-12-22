@@ -11,14 +11,23 @@
       const spendingColours = ['#26776a', '#5d8f32', '#be598c', '#535da5', '#00869c', '#6d7872', '#9b6a2d', '#c48720'];
       const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
       const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
-      const preferenceKey = 'canonical.analysis.hidden-series.v1';
+      const preferenceKey = 'canonical.analysis.hidden-series.v2';
       const spendingPreferenceKey = 'canonical.analysis.visible-spending.v2';
       const eatingOutSeries = 'spend-category-monzo_3a_category_3a_eating_out';
-      let hiddenSeries = new Set(), shownSpending = null;
+      let hiddenSeries = new Set(['cash-total', 'cash-reserve']), shownSpending = null;
+      let initialiseVisibility = true;
       // Visibility belongs to this browser session, never to the saved financial plan.
       try {
-        const saved = JSON.parse(sessionStorage.getItem(preferenceKey) || '[]');
-        if (Array.isArray(saved)) hiddenSeries = new Set(saved.filter(id => canToggle(id) && !spendingId(id)));
+        const saved = JSON.parse(sessionStorage.getItem(preferenceKey) || 'null');
+        if (Array.isArray(saved)) {
+          hiddenSeries = new Set(saved.filter(id => canToggle(id) && !spendingId(id)));
+          initialiseVisibility = false;
+        } else {
+          const previous = JSON.parse(sessionStorage.getItem('canonical.analysis.hidden-series.v1') || '[]');
+          if (Array.isArray(previous)) for (const id of previous) {
+            if (canToggle(id) && !spendingId(id)) hiddenSeries.add(id);
+          }
+        }
         const spending = JSON.parse(sessionStorage.getItem(spendingPreferenceKey) || 'null');
         if (Array.isArray(spending)) shownSpending = new Set(spending.filter(spendingId));
         else {
@@ -189,8 +198,13 @@
         const combinedCash = CanonicalAccountBalances.combined(actuals, model);
         const reserves = actuals.reserved_cash || [];
         const hasReserves = reserves.length > 0;
+        if (initialiseVisibility) {
+          if (hasReserves) hiddenSeries.delete('cash');
+          initialiseVisibility = false;
+          saveSeriesPreferences();
+        }
         const availableCash = hasReserves ? CanonicalAccountBalances.available(actuals, model) : combinedCash;
-        const cashLabel = hasReserves ? 'Available household cash' : accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
+        const cashLabel = hasReserves ? 'Cash' : accountBalances.length === 1 ? accountBalances[0].name : accountBalances.length ? 'Total closing cash' : 'Closing cash';
         const known = model.months.map((month, i) => ({month, value: availableCash[i]})).filter(point => Number.isFinite(point.value));
         const reserveSummary = $('analysis-reserve-summary');
         reserveSummary.hidden = !hasReserves;
@@ -206,7 +220,7 @@
         }
         $('analysis-panel').querySelector('.analysis-basis').textContent =
           (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
-          (hasReserves ? ' Available household cash deducts the reserved pots. Forecasts hold the latest reserved balance aside until the next bank refresh.' : '') +
+          (hasReserves ? ' Cash is available household money after reserves. Cash including reserves shows the consolidated bank balance. Forecasts hold the reserved balance aside until the next bank refresh.' : '') +
           ' Expenditure covers net spending, bills, taxes, capital costs and financing payments.' +
           (actuals.provider === 'monzo' && actuals.workspace_preset === 'personal' ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments. Linked loan reimbursements offset financing expenditure.' : '') +
           (model.equityInfo
@@ -245,7 +259,7 @@
           ...spending.primary,
           { id: 'cash', label: cashLabel, values: availableCash },
           ...(hasReserves ? [
-            { id: 'cash-total', label: 'Total closing cash', values: combinedCash },
+            { id: 'cash-total', label: 'Cash including reserves', values: combinedCash },
             { id: 'cash-reserve', label: 'Reserved cash', values: CanonicalAccountBalances.reserved(actuals, model) },
           ] : []),
           {
