@@ -5,7 +5,7 @@
     create(deps) {
       const { $, money, monthName, dateName, esc, getState, reviewLoanTerms } = deps;
       const baseBasis = $('analysis-panel').querySelector('.analysis-basis').textContent;
-      const toggleable = new Set(['revenue', 'cash', 'payments', 'financing']);
+      const toggleable = new Set(['revenue', 'expenditure', 'cash', 'payments', 'financing']);
       const canToggle = id => toggleable.has(id) || (typeof id === 'string' && id.startsWith('bank-'));
       const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
       const preferenceKey = 'canonical.analysis.hidden-series.v1';
@@ -112,6 +112,7 @@
         const known = model.months.map((month, i) => ({month, value: combinedCash[i]})).filter(point => Number.isFinite(point.value));
         $('analysis-panel').querySelector('.analysis-basis').textContent =
           (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
+          ' Expenditure covers net spending, bills, taxes, capital costs and financing payments.' +
           (model.equityInfo
             ? ' Closing cash includes the full equity receipt; growth-budget allocations are tracked separately in the equity editor.'
             : '');
@@ -139,13 +140,15 @@
           `<article class="analysis-metric"><span>Cash on hand at end of projection</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
         renderFinancingStatus();
 
+        const financingPayments = CanonicalAnalysis.financingPayments(model).values;
         const series = [
           { id: 'revenue', label: accountBalances.length ? 'Income' : 'Revenue', values: CanonicalAccountBalances.combined(actuals, model, model.values.get('sales') || model.months.map(() => 0)) },
+          { id: 'expenditure', label: 'Expenditure', values: CanonicalAccountBalances.combined(actuals, model, CanonicalAnalysis.expenditure(model, financingPayments)) },
           { id: 'cash', label: cashLabel, values: combinedCash },
           {
             id: 'payments',
             label: 'Financing payments',
-            values: CanonicalAccountBalances.combined(actuals, model, CanonicalAnalysis.financingPayments(model).values),
+            values: CanonicalAccountBalances.combined(actuals, model, financingPayments),
           },
           { id: 'financing', label: 'Total loans', values: debt.values },
         ];

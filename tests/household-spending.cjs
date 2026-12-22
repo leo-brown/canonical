@@ -26,4 +26,23 @@ assert.deepEqual(grocery.payees,[['Food shop',27000]]);
 assert.equal(result.months[2].known,true);
 assert.equal(result.months[2].complete,false);
 assert.equal(result.months[3].known,false);
-console.log('PASS: annual household spending, net refunds, partial months, project exclusion and forecast allowances.');
+const categorized = [
+  ['family','cogs','family'], ['childcare','cogs','family'], ['gifts','cogs','gifts'],
+  ['charity','operating','gifts'], ['bills','operating','household'], ['house_maintenance','operating','household'],
+  ['gas','operating','utilities'], ['electricity','operating','utilities'], ['general','operating','other'],
+];
+for (const [category, root] of categorized) {
+  snapshot.nodes.push({id:'monzo:category:'+category,kind:'group',parent:root,label:category},
+    {id:'payee:'+category,kind:'line',parent:'monzo:category:'+category,label:category,history:{'2026-01':-20}});
+  const budget = {id:'manual:household-budget:'+category,parent:'budget',kind:'line',label:category+' allowance'};
+  map.set(budget.id,budget);
+  forecast.values.set(budget.id,[-10,-10]);
+}
+const split = S.summarize(snapshot, forecast, '2026');
+for (const [category, , section] of categorized) {
+  const item = split.breakdown.find(s => s.id === section).items.find(g => g.id === 'monzo:category:'+category);
+  assert.equal(item.yearly['2026'],2000);
+  assert.equal(item.forecast,2000);
+}
+assert.equal(split.totals['2026'],127000+categorized.length*2000);
+console.log('PASS: annual household spending, expense groups, net refunds, partial months, project exclusion and forecast allowances.');

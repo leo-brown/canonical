@@ -39,3 +39,10 @@ assert.equal(openEnded.schedule[1].balance,160000);
 const Analysis=require('../analysis.js');
 const financingHistory={months:['2025-01','2025-02'],map:new Map([['financing',{id:'financing',kind:'group'}],['payment',{id:'payment',parent:'financing',kind:'line',cash_events:[{date:'2025-01-01',amount:-100},{date:'2025-02-01',amount:-150}]}]]),actualValues:new Map([['payment',[-100,-150]]]),forecastValues:new Map([['payment',[0,0]]])};
 assert.deepEqual(Analysis.financingPayments(financingHistory).values,[100,150]);
+
+const expenseModel={...financingHistory,values:new Map([
+  ['cogs',[-50,-40]], ['operating',[-200,10]], ['people_tax',[-25,0]], ['capex',[-100,-75]],
+  ['sales',[2000,3000]], ['financing',[900,-150]], ['other',[-5000,-4000]],
+])};
+assert.deepEqual(Analysis.expenditure(expenseModel),[475,255]);
+assert.deepEqual(Analysis.expenditure(expenseModel,[null,150]),[null,255]);

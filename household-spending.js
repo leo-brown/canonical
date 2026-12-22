@@ -5,14 +5,28 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const sections = [
-    { id: 'living', label: 'Everyday spending & household bills', roots: ['cogs', 'operating'] },
-    { id: 'debt', label: 'Debt payments & taxes', roots: ['financing', 'people_tax'] },
-    { id: 'major', label: 'Property works & major purchases', roots: ['capex'] },
+    { id: 'daily', label: 'Everyday spending', chartLabel: 'Everyday' },
+    { id: 'family', label: 'Family & children', chartLabel: 'Family' },
+    { id: 'gifts', label: 'Gifts & charity', chartLabel: 'Gifts & charity' },
+    { id: 'household', label: 'Household bills & maintenance', chartLabel: 'Household bills' },
+    { id: 'utilities', label: 'Energy & utilities', chartLabel: 'Energy & utilities' },
+    { id: 'other', label: 'Other & uncategorised', chartLabel: 'Other' },
+    { id: 'debt', label: 'Debt payments & taxes', chartLabel: 'Debt & taxes' },
+    { id: 'major', label: 'Property works & major purchases', chartLabel: 'Property works' },
   ];
   const cents = value => Math.round((value || 0) * 100);
   const sum = values => values.reduce((a, b) => a + b, 0);
   const byMonth = (source, month) => source[month] || 0;
-  const sectionFor = root => sections.find(s => s.roots.includes(root));
+  function sectionFor(root, category) {
+    if (root === 'financing' || root === 'people_tax') return 'debt';
+    if (root === 'capex') return 'major';
+    if (root !== 'cogs' && root !== 'operating') return null;
+    if (['family', 'childcare', 'education'].includes(category)) return 'family';
+    if (['gifts', 'charity'].includes(category)) return 'gifts';
+    if (['gas', 'electricity', 'utilities'].includes(category)) return 'utilities';
+    if (['general', 'expenses'].includes(category)) return 'other';
+    return root === 'operating' ? 'household' : 'daily';
+  }
   const monthName = month => new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'));
   const lastDay = m => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
   function ancestry(node, map) {
@@ -39,14 +53,16 @@
     const period = coverage(snapshot, year), map = new Map((snapshot.nodes || []).map(n => [n.id, n]));
     const groups = new Map();
     function groupFor(node, source) {
-      const { root, group } = ancestry(node, source), section = sectionFor(root);
-      if (!section) return null;
+      const { root, group } = ancestry(node, source);
       // The existing household allowance IDs refer to actual category keys. Place
       // their future spend beside that category even if the manual row is grouped separately.
       const allowance = node.id.startsWith('manual:household-budget:') ? node.id.slice('manual:household-budget:'.length) : null;
       const category = allowance && map.get('monzo:category:' + allowance);
-      const key = category?.id || group.id;
-      if (!groups.has(key)) groups.set(key, { id: key, label: category?.label || group.label, section: section.id, monthly: {}, forecast: 0, payees: new Map() });
+      const key = allowance ? 'monzo:category:' + allowance : group.id;
+      const section = sectionFor(root, allowance || key.replace(/^monzo:category:/, ''));
+      if (!section) return null;
+      const label = category?.label || (allowance ? node.label.replace(/ — variable allowance$/, '') : group.label);
+      if (!groups.has(key)) groups.set(key, { id: key, label, section, monthly: {}, forecast: 0, payees: new Map() });
       return groups.get(key);
     }
     for (const node of map.values()) {
@@ -102,13 +118,11 @@
       selected.replaceChildren(...[...data.available].reverse().map(y => new Option(y, y, false, y === selection)));
       const label = data.period.partial ? `${data.period.complete.length} complete months · ${data.period.months.length} months with recorded coverage` : 'Full calendar year';
       $('spending-coverage').textContent = label + (selection === actuals.as_of.slice(0, 4) ? ' through ' + actuals.as_of : '');
-      const living = data.breakdown[0], debt = data.breakdown[1], major = data.breakdown[2];
       $('spending-metrics').innerHTML = [
-        [living.label, format(living.yearly[selection]), format(living.average) + ' / complete month'],
-        [debt.label, format(debt.yearly[selection]), format(debt.average) + ' / complete month'],
-        [major.label, format(major.yearly[selection]), 'Cash spent on larger projects'],
+        ...data.breakdown.map(section => [section.label, format(section.yearly[selection]), format(section.average) + ' / complete month']),
         ['Total outgoings', format(data.totals[selection]), format(data.average) + ' / complete month'],
       ].map(([title, value, sub]) => `<article><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(sub)}</small></article>`).join('');
+      $('spending-legend').innerHTML = sections.map(s => `<span><i class="spending-segment-${s.id}"></i>${esc(s.chartLabel)}</span>`).join('');
       const positive = m => sum(Object.values(m.amounts).map(v => Math.max(0,v)));
       const max = Math.max(1, ...data.months.filter(m => m.known).map(positive));
       $('spending-months').innerHTML = data.months.map(m => {

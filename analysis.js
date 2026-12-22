@@ -65,6 +65,16 @@
       unknownMonths: model.months.filter((month) => unknown.has(month)),
     };
   }
+  /** Monthly cash spending, net of operating refunds, with financing outflows
+   * added once. Project funding and other cash movements are separate. */
+  function expenditure(model, payments = financingPayments(model).values) {
+    const costs = ['cogs', 'operating', 'people_tax', 'capex'];
+    return model.months.map((month, i) => {
+      if (!Number.isFinite(payments[i])) return null;
+      const total = costs.reduce((sum, id) => sum - (model.values.get(id)?.[i] || 0), payments[i]);
+      return Math.round(total * 100) / 100;
+    });
+  }
   /** Explain a projected payoff without converting an unreconciled balance to zero. */
   function loanMilestone(debt) {
     const months = debt.futureMonths || [],
@@ -161,5 +171,5 @@
       zero: y(0),
     };
   }
-  return { summarize, financingPayments, loanMilestone, chart };
+  return { summarize, financingPayments, expenditure, loanMilestone, chart };
 });

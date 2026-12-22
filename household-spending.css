@@ -2,7 +2,7 @@
 .spending-heading h2,.spending-section h3 { margin:0; }
 .spending-heading p,.spending-note { color:var(--muted); margin:.35rem 0; font-size:14px; }
 .spending-heading label { min-width:138px; }
-.spending-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+.spending-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
 .spending-metrics article { padding:18px; display:grid; align-content:start; gap:6px; border:1px solid var(--line); border-radius:8px; background:#fff; }
 .spending-metrics article:last-child { background:var(--ink); color:white; border-color:var(--ink); }
 .spending-metrics article span { font-size:13px; font-weight:600; }
@@ -21,8 +21,13 @@
 .spending-month.partial .spending-stack { opacity:.72; }
 .spending-bar-space { display:flex; flex-direction:column; justify-content:flex-end; background:#f3f5f2; border-radius:5px; overflow:hidden; }
 .spending-stack { display:flex; flex-direction:column-reverse; min-height:0; width:100%; overflow:hidden; border-radius:5px 5px 0 0; }
-.spending-segment-living { background:#368070; }
-.spending-segment-debt { background:#9dbee3; }
+.spending-segment-daily { background:#368070; }
+.spending-segment-family { background:#88bba5; }
+.spending-segment-gifts { background:#ce85b4; }
+.spending-segment-household { background:#436c9b; }
+.spending-segment-utilities { background:#8dbbe5; }
+.spending-segment-other { background:#a2aaa5; }
+.spending-segment-debt { background:#66588a; }
 .spending-segment-major { background:#e1a858; }
 .spending-segment { flex-basis:0; min-height:0; }
 .spending-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; min-width:740px; }

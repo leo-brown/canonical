@@ -9,6 +9,7 @@ if (!defined('CASHFLOW_ROOT')) {
   ><div class="analysis-chart-heading"
     ><div id="analysis-legend" class="analysis-legend"
       ><span class="analysis-key analysis-revenue">Revenue</span
+      ><span class="analysis-key analysis-expenditure">Expenditure</span
       ><span class="analysis-key analysis-cash">Closing cash</span
       ><span class="analysis-key analysis-payments">Financing payments</span
       ><span class="analysis-key analysis-financing">Total loans</span></div
@@ -27,7 +28,7 @@ if (!defined('CASHFLOW_ROOT')) {
     class="analysis-chart"
     tabindex="0"
     role="group"
-    aria-label="Monthly revenue, cash, financing payments and outstanding loan balances. Move over a month or use the left and right arrow keys to see figures."
+    aria-label="Monthly revenue, expenditure, cash, financing payments and outstanding loan balances. Move over a month or use the left and right arrow keys to see figures."
   ></div
   ><div id="analysis-events" class="analysis-event-list" aria-label="Chart milestones and loan events"></div
   ><div id="analysis-event-details" class="analysis-event-details" role="status" hidden></div
@@ -61,7 +62,7 @@ if (!defined('CASHFLOW_ROOT')) {
 <section id="spending-panel" aria-label="Household spending by calendar year" hidden>
   <div class="spending-heading"><div><h2>Household spending.</h2><p id="spending-coverage"></p></div><label>Calendar year<select id="spending-year"></select></label></div>
   <div class="spending-metrics" id="spending-metrics"></div>
-  <section class="spending-section"><div class="spending-section-heading"><h3>Monthly outgoings</h3><div class="spending-legend"><span><i class="spending-segment-living"></i>Everyday &amp; bills</span><span><i class="spending-segment-debt"></i>Debt &amp; taxes</span><span><i class="spending-segment-major"></i>Property works</span></div></div><div id="spending-months" class="spending-months"></div></section>
+  <section class="spending-section"><div class="spending-section-heading"><h3>Monthly outgoings</h3><div id="spending-legend" class="spending-legend"></div></div><div id="spending-months" class="spending-months"></div></section>
   <section class="spending-section"><div class="spending-section-heading"><h3>Spending by category</h3><span class="muted">Expand a category to see payees.</span></div><div class="table-scroll" tabindex="0" aria-label="Calendar year spending comparison"><table class="spending-table"><thead id="spending-year-head"></thead><tbody id="spending-year-body"></tbody></table></div><p class="spending-note" id="spending-note"></p></section>
 </section>
 <section id="forecast-panel" aria-label="Cashflow forecast"
