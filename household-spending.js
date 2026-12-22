@@ -114,8 +114,12 @@
       $('spending-months').innerHTML = data.months.map(m => {
         if (!m.known) return `<div class="spending-month missing"><span class="spending-month-value">—</span><div class="spending-bar-space"></div><span>${monthName(m.month)}</span></div>`;
         const total = sum(Object.values(m.amounts)), title = `${m.month}: ${format(total)}${m.complete ? '' : ' (partial month)'}`;
-        return `<div class="spending-month${m.complete?'':' partial'}" title="${esc(title)}"><span class="spending-month-value">${format(total)}</span><div class="spending-bar-space"><div class="spending-stack" style="height:${Math.min(100, positive(m)/max*100)}%">${sections.map(s => `<span class="spending-segment spending-segment-${s.id}" style="flex-grow:${Math.max(0,m.amounts[s.id])}" title="${esc(s.label+': '+format(m.amounts[s.id]))}"></span>`).join('')}</div></div><span>${monthName(m.month)}${m.complete?'':'*'}</span></div>`;
+        return `<div class="spending-month${m.complete?'':' partial'}" title="${esc(title)}"><span class="spending-month-value">${format(total)}</span><div class="spending-bar-space"><div class="spending-stack" data-height="${Math.min(100, positive(m)/max*100)}">${sections.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0,m.amounts[s.id])}" title="${esc(s.label+': '+format(m.amounts[s.id]))}"></span>`).join('')}</div></div><span>${monthName(m.month)}${m.complete?'':'*'}</span></div>`;
       }).join('');
+      for (const stack of $('spending-months').querySelectorAll('[data-height]')) {
+        stack.style.height = stack.dataset.height + '%';
+        for (const segment of stack.querySelectorAll('[data-weight]')) segment.style.flexGrow = segment.dataset.weight;
+      }
       $('spending-year-head').innerHTML = '<tr><th scope="col">Category</th>' + data.comparison.map(y => `<th scope="col">${y}${coverage(actuals,y).partial?'*':''}</th>`).join('') + `<th scope="col">${selection} / month</th><th scope="col">Forecast / month</th></tr>`;
       const cells = values => values.map(v=>`<td>${format(v)}</td>`).join('');
       const valuesFor = g => [...data.comparison.map(y => g.yearly[y]),g.average,data.forecastMonths?g.forecast/data.forecastMonths:null];
