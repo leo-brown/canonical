@@ -38,7 +38,7 @@
       history = [...node.cash_events]
         .filter((e) => e.date <= snapshot.as_of)
         .sort((a, b) => b.date.localeCompare(a.date))
-        .slice(0, 24)
+        .slice(0, loan.mortgage ? node.cash_events.length : 24)
         .map((e) => ({ ...e, date: e.date, amount: e.amount }));
     else if (node)
       history = Object.entries(node.history || {})
