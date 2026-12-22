@@ -15,7 +15,7 @@
   const overviewIds = new Set(['revenue', 'expenditure', 'payments', ...balanceIds]);
   const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
   const accountId = id => typeof id === 'string' && id.startsWith('bank-');
-  const canToggle = id => overviewIds.has(id) || spendingId(id) || accountId(id);
+  const canToggle = id => overviewIds.has(id) || spendingId(id) || accountId(id) || (typeof id === 'string' && id.startsWith('loan-model-'));
   const categoryPrefix = 'spend-category-';
   const categoryId = key => categoryPrefix + key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
   const eatingOutId = categoryId('monzo:category:eating_out');
@@ -65,7 +65,7 @@
       groups.push(line('spend-combined-household', 'Household (everyday + family)', masked(breakdown.household), '#7256a4'));
       breakdown.sections.forEach((section, index) => {
         groups.push(line('spend-' + section.id, section.label, masked(section.values), spendingColours[index]));
-        if (section.components.length) detail.push({ label: section.label, lines: section.components.map((component, i) =>
+        if (section.components.length) detail.push({ id: 'spend-' + section.id, label: section.label, lines: section.components.map((component, i) =>
           line(categoryId(component.key), component.label, masked(component.values), componentColours[(i + index * 3) % componentColours.length])) });
       });
     }

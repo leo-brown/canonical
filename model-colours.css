@@ -31,9 +31,6 @@
 .analysis-model-dot {
   stroke-width: 2;
 }
-.analysis-legend {
-  row-gap: 8px;
-}
 .analysis-tooltip.has-models > div:not(.analysis-tooltip-events) {
   margin-top: 5px;
 }

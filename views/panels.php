@@ -7,34 +7,28 @@ if (!defined('CASHFLOW_ROOT')) {
 <section id="analysis-panel" hidden
   ><div id="analysis-summary" class="analysis-summary"></div
   ><div id="analysis-reserve-summary" class="analysis-reserve-summary" hidden></div
-  ><div class="analysis-chart-heading"
-    ><div id="analysis-legend" class="analysis-legend-groups">
-      <div class="analysis-legend-group"><strong>Monthly flows</strong><div id="analysis-flow-legend" class="analysis-legend"></div></div>
-      <div class="analysis-legend-group"><strong>Balances</strong><div id="analysis-balance-legend" class="analysis-legend"></div></div>
-      <details id="analysis-account-details" class="analysis-account-details" hidden><summary id="analysis-account-detail-label">Individual accounts</summary><div id="analysis-account-legend" class="analysis-legend"></div></details>
-    </div
-    ><label
-      class="model-switch analysis-financing-events-toggle"
-      title="Show funding, repayments and agreement end dates"
-      ><input
-        id="analysis-financing-events"
-        type="checkbox"
-        role="switch"
-        aria-controls="analysis-chart analysis-events analysis-event-details"
-      />Show financing events</label
-    ></div
-  ><section id="analysis-spending-controls" class="analysis-spending-controls" aria-label="Spending lines" hidden>
-    <div class="analysis-spending-heading"><strong>Spending lines</strong><span class="muted">Select categories to compare on the chart.</span><button id="analysis-spending-focus" type="button">Focus on spending</button></div>
-    <div id="analysis-spending-legend" class="analysis-legend"></div>
-    <details class="analysis-spending-details"><summary id="analysis-spending-detail-label">Individual categories</summary><div id="analysis-spending-breakdown"></div></details>
-  </section><div
+  ><section class="analysis-chart-card" aria-label="Cashflow chart">
+    <div class="analysis-chart-heading">
+      <h3>Cashflow chart</h3>
+      <div class="analysis-chart-actions">
+        <button id="analysis-spending-focus" type="button" hidden>Focus on spending</button>
+        <label class="model-switch analysis-financing-events-toggle" title="Show funding, repayments and agreement end dates"><input id="analysis-financing-events" type="checkbox" role="switch" aria-controls="analysis-chart analysis-events analysis-event-details">Financing events</label>
+        <button id="analysis-lines-open" type="button" class="button button-dark" aria-haspopup="dialog" aria-controls="analysis-lines-dialog" aria-expanded="false">Chart lines <span id="analysis-lines-count" class="analysis-lines-count"></span></button>
+      </div>
+    </div>
+    <div id="analysis-legend" class="analysis-active-legend" aria-label="Visible chart lines"></div>
+    <div
     id="analysis-chart"
     class="analysis-chart"
     tabindex="0"
     role="group"
     aria-label="Monthly revenue, expenditure, cash, reserves, financing payments and outstanding loan balances. Move over a month or use the left and right arrow keys to see figures."
-  ></div
-  ><div id="analysis-events" class="analysis-event-list" aria-label="Chart milestones and loan events"></div
+    ></div>
+  </section><dialog id="analysis-lines-dialog" class="analysis-lines-dialog" aria-labelledby="analysis-lines-title">
+    <header class="analysis-picker-header"><div><h2 id="analysis-lines-title">Chart lines</h2><p id="analysis-picker-count" aria-live="polite"></p></div><button id="analysis-lines-done" type="button" class="button button-dark">Done</button></header>
+    <div class="analysis-picker-tools"><input type="search" id="analysis-lines-search" aria-label="Find a chart line" placeholder="Find a chart line…"><div id="analysis-line-tabs" class="analysis-picker-tabs" role="group" aria-label="Chart line groups"><button type="button" data-picker-tab="overview" aria-pressed="true">Overview</button><button type="button" data-picker-tab="spending" aria-pressed="false">Spending</button><button type="button" data-picker-tab="accounts" aria-pressed="false">Accounts</button></div></div>
+    <div id="analysis-line-options" class="analysis-line-options"></div>
+  </dialog><div id="analysis-events" class="analysis-event-list" aria-label="Chart milestones and loan events"></div
   ><div id="analysis-event-details" class="analysis-event-details" role="status" hidden></div
   ><p class="analysis-basis"
     >Revenue is cash received including VAT. Closing cash covers all managed cash accounts, matching the default Ledger view. Closing cash and total loans are month-end balances; credit cards
