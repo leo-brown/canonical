@@ -354,7 +354,7 @@
             : rawRule;
         resolved.set(node.id, rule);
         let line;
-        if (rule.frequency === 'sales_share') continue;
+        if (rule.frequency === 'sales_share' || node.reimbursement_of) continue;
         if (node.forecast_source === 'recurring_sales') {
           line = recurring[node.sales_kind] || futureMonths.map(() => 0);
           if (rule.growth && !plan.sales_model?.enabled)
@@ -538,6 +538,19 @@
         billsInfo,
       });
       if (vatInfo) sumGroups(map, future);
+      // A loan receivable reimburses the actual and scheduled lender payment.
+      // Derive it after all lender adjustments so renegotiated terms and the
+      // capped final payment are automatically mirrored, without a second loan.
+      let mirrored = false;
+      for (const node of map.values()) {
+        if (!node.reimbursement_of) continue;
+        const lender = map.get(node.reimbursement_of);
+        if (!lender || lender.kind !== 'line' || lender.reimbursement_of) throw Error('A linked loan reimbursement is missing its lender payment.');
+        const payments = future.get(lender.id), recorded = actual.get(lender.id), receipts = actual.get(node.id);
+        future.set(node.id, payments.map((amount, i) => Math.max(0, -amount - recorded[i] - Math.max(0, receipts[i]))));
+        mirrored = true;
+      }
+      if (mirrored) sumGroups(map, future);
       // Roll forward from actual bank cash; historical rows are display evidence.
       const roots = [...map.values()].filter((row) => !row.parent),
         futureNet = futureMonths.map((_, i) =>

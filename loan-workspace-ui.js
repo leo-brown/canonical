@@ -84,7 +84,7 @@
                 ? `<small>Canonical adjusted · Xero ${money(l.xero_balance)}</small>`
                 : '<small>Xero book balance</small>';
           const display = R.presentation({ id, label: l.name }, state.plan);
-          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}</td><td>${esc(payment)}${terms ? `<small>${l.mortgage?.repayment_style === 'contractual_balance' ? l.mortgage.rate + '% APR' : terms.rate + '% annual'}${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (['personal_loan','utility_arrears'].includes(l.mortgage?.kind) ? '<small>Fixed instalments</small>' : l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
+          return `<tr><th>${esc(display.name)}${display.subtitle ? `<small class="loan-payee">${esc(display.subtitle)}</small>` : ''}${agreement ? `<small>Agreement ${esc(agreement.reference)}</small>` : ''}${l.mortgage ? `<small>${esc(l.mortgage.lender)}${l.mortgage.account_last4 ? ' · ••••'+esc(l.mortgage.account_last4) : ''}</small>` : ''}</th><td>${amount}${balanceBasis}${l.reimbursement ? `<small>Matching receivable from ${esc(l.reimbursement.name)}: ${precise.format(l.reimbursement.balance)}</small>` : ''}</td><td>${esc(payment)}${l.reimbursement ? `<small>Reimbursed monthly by ${esc(l.reimbursement.name)}</small>` : ''}${terms ? `<small>${l.mortgage?.repayment_style === 'contractual_balance' ? l.mortgage.rate + '% APR' : terms.rate + '% annual'}${terms.funding_extra ? ' · lender ' + money(terms.payment) : ''}</small>` : ''}</td><td>${agreement ? loanDateLabel(rule.end) + (agreement.end_date ? '<small>Documented term</small>' : '<small>Provisional start date</small>') : (l.mortgage?.open_ended ? 'Open-ended' : loanDateLabel(saved) + (['personal_loan','utility_arrears'].includes(l.mortgage?.kind) ? '<small>Fixed instalments</small>' : l.mortgage ? '<small>Rate expiry</small>' : ''))}</td><td>${payoff}</td><td><button type="button" data-open-loan="${esc(l.name)}">View / edit</button></td></tr>`;
         })
         .join('')}</tbody></table></div>`;
     }
@@ -339,6 +339,12 @@
         ];
         if (loan.mortgage && data.history.length) totals.push(loanMetric(loan.mortgage.funding_account ? 'Recorded funding transfers' : 'Recorded bank payments', precise.format(data.history.reduce((sum,row)=>sum+Math.max(0,-row.amount),0)), 'Available ' + paymentBank + ' history'));
         const particulars = [['Repayment model', kind]];
+        if (loan.reimbursement) particulars.push(
+          ['Loan receivable from', loan.reimbursement.name],
+          ['Remaining contractual receivable', precise.format(loan.reimbursement.balance)],
+          ['Matched monthly reimbursement', precise.format(loan.reimbursement.monthly_payment)],
+          ['Net scheduled household payment', precise.format(0)],
+        );
         if (loan.mortgage) {
           const m = loan.mortgage;
           particulars.push(['Lender', m.lender], ['Account', m.account_last4 ? m.sort_code + ' · ••••' + m.account_last4 : 'Private lending'], ['Original principal', precise.format(m.principal)], [contractual ? 'Instalments paid (entered)' : 'Principal repaid (entered)', precise.format(m.settled)], ['Statement balance', precise.format(m.statement_balance)], ['Statement date', dateName(m.balance_as_of)], ['Fixed/current rate until', m.rate_until ? dateName(m.rate_until) : 'Not entered'], ['Follow-on rate', m.follow_on_rate == null ? 'Awaiting new terms' : m.follow_on_rate + '%'], ['Early repayment charge', m.early_repayment_charge == null ? 'Not entered' : m.early_repayment_charge + '%' + (m.early_repayment_charge ? ' · approx. ' + precise.format(loan.balance * m.early_repayment_charge / 100) + ' on current balance' : '')]);

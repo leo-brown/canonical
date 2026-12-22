@@ -163,6 +163,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
 
     catalog = categories(reconciliation)
     mortgages = reconciliation.get('mortgages') or {}
+    reimbursements = {mortgage['reimbursement']['category']: key for key, mortgage in mortgages.items() if (mortgage.get('reimbursement') or {}).get('category')}
     as_of = str(as_of)
     warnings = list(warnings or [])
     nodes = {key: {'id': key, 'parent': None, 'label': label, 'kind': 'group'} for key, label in ROOTS}
@@ -270,7 +271,8 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         salary_source = category.startswith('salary:')
         mortgage_id = category.split(':', 1)[1] if category.startswith('mortgage:') else None
         mortgage = mortgages.get(mortgage_id)
-        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'mortgages') if mortgage else 'salary' if salary_source else category
+        reimbursement_id = reimbursements.get(category)
+        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'mortgages') if mortgage else 'financing' if reimbursement_id else 'salary' if salary_source else category
         group_id = 'monzo:category:' + group_category
         nodes.setdefault(group_id, {
             'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
@@ -282,6 +284,9 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         if mortgage:
             line_id = 'monzo:mortgage:' + mortgage_id
             label = mortgage['name']
+        elif reimbursement_id:
+            line_id = 'monzo:loan-reimbursement:' + reimbursement_id
+            label = mortgages[reimbursement_id]['reimbursement']['name'] + ' — loan repayment'
         elif salary_source:
             line_id = 'monzo:salary:' + ident(row['bank_id'], category)
             label = category_info(category, catalog)['label'].replace('Salary — ', '', 1)
@@ -324,6 +329,16 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'Mortgages','kind':'group'})
             line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':parent,'label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
             line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion)
+            repayment = mortgage.get('reimbursement') or {}
+            if repayment.get('category') and repayment.get('name'):
+                receipt_id = 'monzo:loan-reimbursement:' + key
+                nodes.setdefault('monzo:category:financing', {'id':'monzo:category:financing','parent':'financing','label':'Financing movements','kind':'group'})
+                mirror = lines.setdefault(receipt_id, {'id':receipt_id, 'parent':'monzo:category:financing', 'label':repayment['name'] + ' — loan repayment', 'kind':'line', 'category':repayment['category'], 'history':{}, 'transactions':0})
+                mirror.update(reimbursement_of=loan['line_id'], suggestion={
+                    'frequency':'monthly', 'base':suggestion['base'], 'sign':1, 'growth':0, 'anchor':suggestion['anchor'],
+                    'confidence':'Mirrors the lender instalment', 'note':'Reimbursement follows the linked loan payment schedule.'})
+                loan['reimbursement'] = {'name':repayment['name'], 'line_id':receipt_id, 'balance':loan['balance'], 'monthly_payment':suggestion['base'], 'remaining_term':loan['mortgage']['remaining_term']}
+
     for account, bank in zip(accounts, bank_accounts):
         entries = defaultdict(list)
         amounts = defaultdict(int)

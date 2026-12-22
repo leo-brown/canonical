@@ -80,6 +80,16 @@ function cf_reconciliation_assignment(array $row, array $state): array
     if (isset($state['mortgages'][$row['mortgage_match'] ?? ''])) return ['category' => 'mortgage:' . $row['mortgage_match'], 'status' => 'automatic', 'rule_kind' => 'mortgage'];
     $decision = $state['transactions'][$row['id']] ?? null;
     if ($decision !== null) return ['category' => cf_reconciliation_category($decision), 'status' => 'confirmed'];
+    if ($row['amount'] > 0) foreach ($state['mortgages'] as $mortgage) {
+        $match = $mortgage['reimbursement'] ?? [];
+        $payer = strtolower(trim(preg_replace('/\s+/', ' ', $match['match_payee'] ?? '')));
+        if ($payer !== '' && strtolower(trim(preg_replace('/\s+/', ' ', $row['description']))) === $payer &&
+            $row['bank_id'] === ($match['bank_id'] ?? '') && $row['date'] >= ($match['from'] ?? '') &&
+            (int) round($row['amount'] * 100) === (int) round($mortgage['cash_payment'] * 100) && !empty($match['category'])) {
+            return ['category' => $match['category'], 'status' => 'rule', 'rule_kind' => 'loan_reimbursement', 'reason' => 'Matching loan reimbursement'];
+        }
+    }
+
     $reference = strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')));
     $reference_key = ($row['reconciliation_payee'] ?? '') . ':' . $reference;
     if ($reference !== '' && isset($state['reference_rules'][$reference_key])) {
@@ -280,7 +290,11 @@ function cf_reconciliation_save(array $input): array
                     if (($assignment['rule_kind'] ?? '') === 'income_attribution') unset($state['income_attributions'][$id]);
                     elseif ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
                     elseif ($assignment['status'] === 'rule') {
-                        if (($assignment['rule_kind'] ?? '') === 'reference') unset($state['reference_rules'][($row['reconciliation_payee'] ?? '') . ':' . strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')))]);
+                        if (($assignment['rule_kind'] ?? '') === 'loan_reimbursement') {
+                            foreach ($state['mortgages'] as &$mortgage) if (($mortgage['reimbursement']['category'] ?? '') === $assignment['category']) unset($mortgage['reimbursement']['match_payee']);
+                            unset($mortgage);
+                        }
+                        elseif (($assignment['rule_kind'] ?? '') === 'reference') unset($state['reference_rules'][($row['reconciliation_payee'] ?? '') . ':' . strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')))]);
                         elseif (($assignment['rule_kind'] ?? '') === 'bank_account') unset($state['counterparty_rules'][$row['reconciliation_counterparty']]);
                         elseif (isset($state['account_payees'][$row['reconciliation_account_payee']])) unset($state['account_payees'][$row['reconciliation_account_payee']]);
                         elseif (isset($state['payees'][$row['reconciliation_payee']])) unset($state['payees'][$row['reconciliation_payee']]);

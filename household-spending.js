@@ -85,7 +85,7 @@
     }
     // Borrowing proceeds cannot offset repayments. Reuse the financing
     // outflow series from Analysis for the financing portion of debt spending.
-    add({ key: 'finance-payments', section: 'debt', label: 'Loan repayments & fees' },
+    add({ key: 'finance-payments', section: 'debt', label: 'Net loan repayments & fees' },
       financingPayments.map(value => Number.isFinite(value) ? cents(value) : null));
     const pounds = values => values.map(value => value === null ? null : value / 100);
     const sumSections = ids => Array.from({ length }, (_, i) => {

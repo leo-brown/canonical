@@ -29,6 +29,7 @@
           }
         }
       } catch {}
+      let balanceLineIds = [];
       let analysisPlot = null,
         analysisHover = 0,
         actuals,
@@ -138,6 +139,7 @@
         if (shownSpending === null) {
           shownSpending = new Set(['spend-without-property', 'spend-daily', 'spend-family', eatingOutSeries]);
           hiddenSeries.add('expenditure');
+          hiddenSeries.add('financing');
           saveSeriesPreferences();
         }
         const breakdown = CanonicalHouseholdSpending.analysisSeries(model, financingPayments);
@@ -190,7 +192,7 @@
         $('analysis-panel').querySelector('.analysis-basis').textContent =
           (accountBalances.length ? 'Account lines show recorded month-end balances and projected cash assigned to the main account. Combined cash is available from ' + dateName(actuals.monzo_history_from) + '. Click an account name to show or hide its line.' : baseBasis) +
           ' Expenditure covers net spending, bills, taxes, capital costs and financing payments.' +
-          (actuals.provider === 'monzo' && actuals.workspace_preset === 'personal' ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments.' : '') +
+          (actuals.provider === 'monzo' && actuals.workspace_preset === 'personal' ? ' Expenditure excluding property works removes capital costs. Household combines everyday and family spending. Energy & utilities includes gas, electricity, water and other utility payments. Linked loan reimbursements offset financing expenditure.' : '') +
           (model.equityInfo
             ? ' Closing cash includes the full equity receipt; growth-budget allocations are tracked separately in the equity editor.'
             : '');
@@ -218,7 +220,8 @@
           `<article class="analysis-metric"><span>Cash on hand at end of projection</span><strong class="${endCash < 0 ? 'negative' : ''}">${Number.isFinite(endCash) ? money(endCash) : 'Unavailable'}</strong><small><time class="analysis-date" datetime="${endMonth}">${monthName(endMonth)}</time> · closing balance in this view</small></article>`);
         renderFinancingStatus();
 
-        const financingPayments = CanonicalAnalysis.financingPayments(model).values;
+        const financingPayments = CanonicalAnalysis.financingPayments(model).netValues;
+        const reimbursed = [...model.map.values()].some(node => node.reimbursement_of);
         const spending = spendingLines(financingPayments);
         const series = [
           { id: 'revenue', label: accountBalances.length ? 'Income' : 'Revenue', values: CanonicalAccountBalances.combined(actuals, model, model.values.get('sales') || model.months.map(() => 0)) },
@@ -227,7 +230,7 @@
           { id: 'cash', label: cashLabel, values: combinedCash },
           {
             id: 'payments',
-            label: 'Financing payments',
+            label: reimbursed ? 'Financing payments (net)' : 'Financing payments',
             values: CanonicalAccountBalances.combined(actuals, model, financingPayments),
           },
           { id: 'financing', label: 'Total loans', values: debt.values },
@@ -254,6 +257,8 @@
             ),
           });
         }
+        balanceLineIds = series.filter(s => s.id === 'cash' || s.id === 'financing' || s.account).map(s => s.id);
+        $('analysis-spending-focus').textContent = balanceLineIds.every(id => hiddenSeries.has(id)) ? 'Show balances' : 'Focus on spending';
         renderLegend($('analysis-legend'), series);
         const visibleSeries = [...series, ...spending.groups, ...spending.components].filter(s => visible(s.id));
         const plot = CanonicalAnalysis.chart(model.months, visibleSeries, width);
@@ -540,6 +545,16 @@
       }
       $('analysis-legend').addEventListener('click', toggleSeries);
       $('analysis-spending-controls').addEventListener('click', toggleSeries);
+      $('analysis-spending-focus').addEventListener('click', () => {
+        const restore = balanceLineIds.every(id => hiddenSeries.has(id));
+        for (const id of balanceLineIds) {
+          if (restore) hiddenSeries.delete(id);
+          else hiddenSeries.add(id);
+        }
+        saveSeriesPreferences();
+        lastDraw = null;
+        renderAnalysis();
+      });
 
       $('analysis-financing-events')?.addEventListener('change', renderAnalysis);
       CanonicalViewRendering.observeWidth($('analysis-chart'), () => {

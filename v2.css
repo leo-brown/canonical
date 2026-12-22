@@ -2796,7 +2796,8 @@ main {
   margin-bottom: 12px;
   font-size: 13px;
 }
-.analysis-spending-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.analysis-spending-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+#analysis-spending-focus { margin-left:auto; padding:5px 10px; font-size:12px; }
 .analysis-spending-controls .analysis-legend { gap: 6px 16px; }
 .analysis-spending-controls .analysis-key.is-muted { opacity: .55; }
 .analysis-spending-details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }

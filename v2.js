@@ -665,7 +665,8 @@ const financingWorkspace = CanonicalFinancingWorkspaceUI.create({
 });
 // Keep entry points used by existing views and browser checks in the bootstrap.
 function openEditor(...args) {
-  const mortgageId = model?.map.get(args[0])?.mortgage_id;
+  const node = model?.map.get(args[0]);
+  const mortgageId = node?.mortgage_id || model?.map.get(node?.reimbursement_of)?.mortgage_id;
   if (mortgageId && mortgageView) return mortgageView.open(mortgageId);
   return ruleEditor.openEditor(...args);
 }

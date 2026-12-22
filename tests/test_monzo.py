@@ -172,6 +172,24 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(suggestion['loan']['rate'], 0)
         self.assertEqual(snapshot['cash'], 500)
 
+    def test_linked_loan_reimbursement_is_financing_not_income(self):
+        bank = account('acc_a','Personal',50000,tx('payment',-10000,'cash','Lender'),tx('receipt',10000,'income','Company'),tx('earnings',50000,'income','Company'))
+        terms = {'name':'Example loan','kind':'personal_loan','lender':'Lender','balance':1500,'principal':1500,
+                 'settled':100,'balance_as_of':'2025-01-20','rate':8.9,'payment':100,'cash_payment':100,'payment_day':15,
+                 'match_payee':'Lender','bank_id':'acc_a','repayment_style':'contractual_balance',
+                 'reimbursement':{'name':'Company','category':'example_reimbursement','match_payee':'Company','bank_id':'acc_a','from':'2025-01-01'}}
+        state = {'mortgages':{'personal':terms},'categories':{'example_reimbursement':{'label':'Company loan repayment','root':'financing'}}}
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        rows = {row['source_id']:row for row in ledger['accounts'][0]['rows']['2025-01']}
+        self.assertEqual(rows['receipt']['category'],'example_reimbursement')
+        self.assertEqual(rows['earnings']['category'],'income')
+        mirror = next(node for node in snapshot['nodes'] if node.get('reimbursement_of'))
+        self.assertEqual(mirror['parent'],'monzo:category:financing')
+        self.assertEqual(mirror['history']['2025-01'],100)
+        self.assertEqual(mirror['reimbursement_of'],snapshot['loans'][0]['line_id'])
+        self.assertEqual(snapshot['loans'][0]['reimbursement']['balance'],1500)
+        self.assertEqual(snapshot['cash'],500)
+
     def test_mortgages_match_payments_without_duplicate_cash_and_retain_terms(self):
         a = {**tx('mortgage',-140000,'cash','Example lender'),'notes':'MTG 12345678'}
         b = tx('funding',-205000,'transfers','Example funding account')

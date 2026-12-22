@@ -46,3 +46,18 @@ const expenseModel={...financingHistory,values:new Map([
 ])};
 assert.deepEqual(Analysis.expenditure(expenseModel),[475,255]);
 assert.deepEqual(Analysis.expenditure(expenseModel,[null,150]),[null,255]);
+
+const matchedLoan={as_of:'2026-12-22',cash:1000,nodes:[
+  {id:'financing',kind:'group',parent:null,label:'Financing'},
+  {id:'loan:lender',kind:'line',parent:'financing',label:'Lender',history:{'2026-12':-100},
+    cash_events:[{date:'2026-12-15',amount:-100}],suggestion:{frequency:'loan',base:100,sign:-1,anchor:'2027-01-15',loan:{balance:150,rate:0,term:2,payment:100}}},
+  {id:'linked-receipt',kind:'line',parent:'financing',label:'Company reimbursement',history:{'2026-12':60},
+    reimbursement_of:'loan:lender',suggestion:{frequency:'monthly',base:100,sign:1,anchor:'2027-01-15'}},
+]};
+const matching=R.forecast(matchedLoan,{horizon:4,rules:{},manuals:[],groups:[]});
+assert.deepEqual(matching.forecastValues.get('loan:lender'),[0,-100,-50,0]);
+assert.deepEqual(matching.forecastValues.get('linked-receipt'),[40,100,50,0]);
+assert.deepEqual(matching.values.get('financing'),[0,0,0,0]);
+assert.deepEqual(Analysis.financingPayments(matching).values,[100,100,50,0]);
+assert.deepEqual(Analysis.financingPayments(matching).netValues,[0,0,0,0]);
+assert.deepEqual(Analysis.expenditure(matching),[0,0,0,0]);

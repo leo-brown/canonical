@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 13
+RECONCILIATION_VERSION = 14
 
 
 def canonical_category(category):
@@ -45,6 +45,20 @@ def counterparty_account_key(bank_id, amount, counterparty):
     return hashlib.sha256(f'{bank_id}\0{direction}\0{sort_code}\0{number}'.encode()).hexdigest()
 
 
+def loan_reimbursement_category(row, state):
+    """Match a confirmed monthly reimbursement to the associated loan terms."""
+    if row['amount'] <= 0:
+        return None
+    description = ' '.join(row['description'].casefold().split())
+    for mortgage in (state.get('mortgages') or {}).values():
+        match = mortgage.get('reimbursement') or {}
+        payer = ' '.join(match.get('match_payee', '').casefold().split())
+        if (payer and payer == description and row['bank_id'] == match.get('bank_id') and
+                row['date'] >= match.get('from', '') and round(row['amount'] * 100) == round(mortgage['cash_payment'] * 100)):
+            return match.get('category')
+    return None
+
+
 def classify(row, state, catalog):
     base = canonical_category(row.get('base_category', row['category']))
     row['base_category'] = base
@@ -71,6 +85,9 @@ def classify(row, state, catalog):
     if not rule:
         rule = next((category for pattern, category in (state.get('merchant_patterns') or {}).items() if pattern.casefold() in row['description'].casefold()), None)
     decision = decisions.get(row['id'])
+    reimbursement = None if decision else loan_reimbursement_category(row, state)
+    if reimbursement:
+        rule = reimbursement
     if rule:
         rule = canonical_category(rule)
     if decision:
@@ -79,7 +96,9 @@ def classify(row, state, catalog):
     if category.startswith('salary:') and row['amount'] <= 0:
         category = base
         decision = rule = None
-    if reference_rule and not decision:
+    if reimbursement:
+        row['reconciliation_rule_kind'] = 'loan_reimbursement'
+    elif reference_rule and not decision:
         row['reconciliation_rule_kind'] = 'reference'
     elif bank_rule.get('category') and category == canonical_category(bank_rule['category']):
         if bank_rule.get('label'):

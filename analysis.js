@@ -20,10 +20,16 @@
   function financingPayments(model) {
     const cents = (value) => Math.round((Math.abs(value) + Number.EPSILON) * 100) * Math.sign(value),
       totals = model.months.map(() => 0),
+      reimbursements = model.months.map(() => 0),
       unknown = new Set(),
       offers = new Map((model.financingModels || []).map((offer) => [offer.id, offer]));
     for (const node of model.map.values()) {
       if (node.kind !== 'line' || node.director_commitment_id) continue;
+      if (node.reimbursement_of) {
+        const actual = model.actualValues?.get(node.id) || [], future = model.forecastValues?.get(node.id) || [];
+        model.months.forEach((_, i) => { reimbursements[i] += cents(actual[i] || 0) + cents(future[i] || 0); });
+        continue;
+      }
       const path = [];
       for (let parent = node; parent; parent = model.map.get(parent.parent)) path.push(parent);
       if (
@@ -62,12 +68,13 @@
     }
     return {
       values: totals.map((value, i) => (unknown.has(model.months[i]) ? null : value / 100)),
+      netValues: totals.map((value, i) => unknown.has(model.months[i]) ? null : (value - reimbursements[i]) / 100),
       unknownMonths: model.months.filter((month) => unknown.has(month)),
     };
   }
   /** Monthly cash spending, net of operating refunds, with financing outflows
    * added once. Project funding and other cash movements are separate. */
-  function expenditure(model, payments = financingPayments(model).values) {
+  function expenditure(model, payments = financingPayments(model).netValues) {
     const costs = ['cogs', 'operating', 'people_tax', 'capex'];
     return model.months.map((month, i) => {
       if (!Number.isFinite(payments[i])) return null;
