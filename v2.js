@@ -831,9 +831,12 @@ async function checkSync() {
       actuals &&
       Date.parse(job.completed_at) > Date.parse(actuals.generated_at)
     ) {
-      actuals = await api('actuals');
-      if (plexusData?.synced_at) actuals.plexus = plexusData;
-      render();
+      const latest = await api('actuals');
+      if (!CanonicalViewRendering.sameBankSnapshot(actuals, latest)) {
+        actuals = latest;
+        if (plexusData?.synced_at) actuals.plexus = plexusData;
+        render();
+      }
     }
     clearTimeout(syncTimer);
     if (active) syncTimer = setTimeout(checkSync, 4000);
