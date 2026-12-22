@@ -30,8 +30,20 @@
     },
     "plexus": {
       "enabled": false
+    },
+    "monzo": {
+      "enabled": false
     }
   },
   "workspace_preset": "personal",
-  "household_buffer": 0
+  "household_buffer": 0,
+  "monzo": {
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "",
+    "account_ids": [],
+    "primary_bank_id": "",
+    "report_start": "2024-01-01",
+    "category_overrides": {}
+  }
 }

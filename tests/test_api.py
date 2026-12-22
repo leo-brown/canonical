@@ -111,6 +111,28 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(savings['transactions'][0]['amount'],50)
         self.assertEqual(checking['transactions'][0]['source_id'],savings['transactions'][0]['source_id'])
 
+    def test_monzo_settings_and_oauth_start(self):
+        payload={'revision':0,'company_name':'Example workspace',
+                 'modules':{'monzo':{'enabled':True}},
+                 'xero':{'client_id':'','client_secret':'','report_start':'2025-01-01','pause_seconds':2.5,'max_calls':150,'primary_bank_id':''},
+                 'plexus':{'base_url':'','api_key':'','account_id':''},
+                 'monzo':{'client_id':'test','client_secret':'synthetic-monzo-secret','redirect_uri':'https://example.invalid/oauth/monzo_callback.php','report_start':'2025-01-01','account_ids':['acc_test'],'primary_bank_id':'acc_test','category_overrides':{'Shop':'Groceries'}}}
+        status, result=self.request('settings',payload)
+        self.assertEqual(status,200,result)
+        self.assertTrue(result['modules']['monzo']['active'])
+        self.assertFalse(result['monzo']['connected'])
+        self.assertNotIn('synthetic-monzo-secret',json.dumps(result))
+        self.assertEqual(self.request('refresh', {})[0],409)
+        status, connect=self.request('monzo-connect',{})
+        self.assertEqual(status,200,connect)
+        self.assertTrue(connect['url'].startswith('https://auth.monzo.com/?'))
+        self.assertIn('state=',connect['url'])
+        self.assertNotIn('synthetic-monzo-secret',connect['url'])
+        self.assertFalse((self.work/'data/refresh-request.json').exists())
+        payload['revision']=result['revision']
+        payload['modules']['xero']={'enabled':True}
+        self.assertEqual(self.request('settings',payload)[0],422)
+
     def test_settings_control_readiness_and_preserve_secrets(self):
         payload={'revision':0,'company_name':'Example workspace',
                  'modules':{'xero':{'enabled':True},'plexus':{'enabled':True}},

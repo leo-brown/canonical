@@ -91,7 +91,8 @@ function cf_ledger_response(array $query): array
         usort(
             $bucket,
             fn($a, $b) => strcmp($a['date'], $b['date']) ?:
-            (int) ($b['amount'] > 0) - (int) ($a['amount'] > 0) ?:
+            (isset($a['created'], $b['created']) ? strcmp($a['created'], $b['created']) :
+                (int) ($b['amount'] > 0) - (int) ($a['amount'] > 0)) ?:
             strcmp($a['id'], $b['id']),
         );
         foreach ($bucket as $r) {

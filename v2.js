@@ -460,6 +460,14 @@ function renderReconciliation() {
   if (reconciliationSource === actuals && reconciliationPlexus === plexusData) return;
   reconciliationSource = actuals;
   reconciliationPlexus = plexusData;
+  if (actuals.provider === 'monzo') {
+    section.innerHTML = `<summary>Imported bank balances</summary><div class="header-data-panel"><p>Monzo available cash: <b>${money(actuals.cash)}</b> · ${dateName(actuals.as_of)}</p><p>Last import ${dateTimeName(actuals.import_completed_at)} · History from ${dateName(actuals.monzo_history_from)}</p>${(actuals.cash_accounts || []).map(account => `<p>${esc(account.name)}: ${money(account.balance)}</p>`).join('')}</div>`;
+    return;
+  }
+  if (!actuals.import_completed_at && !actuals.data_updated_at) {
+    section.innerHTML = '<summary>No bank data imported</summary>';
+    return;
+  }
   const balances = new Map((actuals.cash_accounts || []).map((a) => [a.name, a.balance]));
   if (!data) {
     section.innerHTML = '<summary>Reconciliation dates unavailable</summary>';
@@ -477,7 +485,7 @@ function renderDataStatus() {
   $('data-warning').hidden = !warnings.length;
   $('data-warning').textContent = warnings.join(' ');
   $('data-date').textContent =
-    `Xero Bank Summary dated ${dateName(actuals.as_of)} · Last import ${dateTimeName(actuals.import_completed_at || actuals.data_updated_at)}. ${actuals.nodes.filter((n) => n.kind === 'line').length.toLocaleString()} cash items.`;
+    `${actuals.provider === 'monzo' ? 'Monzo balance' : 'Bank Summary'} dated ${dateName(actuals.as_of)} · Last import ${dateTimeName(actuals.import_completed_at || actuals.data_updated_at)}. ${actuals.nodes.filter((n) => n.kind === 'line').length.toLocaleString()} cash items.`;
 }
 function renderReview() {
   if (!model) return;
@@ -791,7 +799,7 @@ function switchTab(tab, bringIntoView = false) {
     });
 }
 async function checkSync() {
-  if (!providerModules.xero?.active) return;
+  if (!providerModules.xero?.active && !providerModules.monzo?.active) return;
   try {
     const job = await api('sync');
     xeroSyncJob = job;
@@ -1102,11 +1110,11 @@ function renderSourceButton(id, name, stamp, job) {
 }
 function renderSourceButtons() {
   for (const button of document.querySelectorAll('[data-module]')) button.hidden = !providerModules[button.dataset.module]?.active;
-  $('refresh').hidden = !providerModules.xero?.active;
+  $('refresh').hidden = !providerModules.xero?.active && !providerModules.monzo?.active;
   $('plexus-refresh').hidden = !providerModules.plexus?.active;
   renderSourceButton(
     'refresh',
-    'Xero',
+    providerModules.monzo?.enabled ? 'Monzo' : 'Xero',
     actuals?.import_completed_at || actuals?.data_updated_at,
     xeroSyncJob,
   );

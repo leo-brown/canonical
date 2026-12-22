@@ -35,8 +35,10 @@ function cf_base_path(): string
 
 function cf_runtime_actuals(array $data, ?array $profile = null): array
 {
-    $id = ($profile ?? (cf_runtime_config()['xero'] ?? []))['primary_bank_id'] ?? '';
-    if ($id !== '') {
+    $config = $profile ?? cf_runtime_config();
+    $source = ($config['modules']['monzo']['enabled'] ?? false) ? 'monzo' : 'xero';
+    $id = ($config[$source]['primary_bank_id'] ?? '') ?: ($profile['primary_bank_id'] ?? '');
+    if ($id !== '' && ($source !== 'monzo' || ($data['provider'] ?? '') === 'monzo')) {
         $data['primary_bank_id'] = $id;
     }
     require_once __DIR__ . '/presets.php';

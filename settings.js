@@ -27,7 +27,7 @@ function render(data) {
   const features = document.getElementById('feature-modules');
   features.replaceChildren();
   for (const name of moduleNames) {
-    if (!['xero', 'plexus'].includes(name)) {
+    if (!['xero', 'monzo', 'plexus'].includes(name)) {
       const label = document.createElement('label'), input = document.createElement('input');
       input.type = 'checkbox'; input.name = name + '_enabled';
       label.append(input, document.createTextNode(' ' + (featureLabels[name] || name))); features.append(label);
@@ -45,6 +45,29 @@ function render(data) {
     ...data.plexus,
   }))
     if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value;
+  const monzo = data.monzo || {};
+  for (const name of ['client_id', 'redirect_uri', 'report_start'])
+    form.elements['monzo_' + name].value = monzo[name] || '';
+  if (!form.elements.monzo_redirect_uri.value && location.protocol === 'https:')
+    form.elements.monzo_redirect_uri.value = new URL('oauth/monzo_callback.php', location.href).href;
+  form.elements.monzo_client_secret.value = '';
+  form.elements.monzo_category_overrides.value = Object.entries(monzo.category_overrides || {}).map(([payee, category]) => `${payee} = ${category}`).join('\n');
+  const accounts = document.getElementById('monzo-accounts');
+  const chosen = monzo.account_ids || [];
+  const availableAccounts = monzo.accounts || [];
+  accounts.replaceChildren();
+  for (const account of availableAccounts) accounts.add(new Option(account.name, account.id, false, chosen.includes(account.id)));
+  for (const id of chosen) if (!availableAccounts.some(account => account.id === id))
+    accounts.add(new Option('Previously selected account', id, false, true));
+  renderMonzoPrimary(monzo.primary_bank_id || '');
+  const enabled = data.modules.monzo?.enabled;
+  document.getElementById('monzo-connection').textContent = monzo.connected ? 'OAuth connection saved. Approve access in the Monzo app if prompted.' : monzo.secret_configured ? 'Credentials saved. Connect Monzo to authorise access.' : 'Enter your Monzo client credentials.';
+  document.getElementById('monzo-connect').disabled = !data.modules.monzo?.active;
+  document.getElementById('monzo-connect').textContent = monzo.connected ? 'Reconnect Monzo' : 'Connect Monzo';
+  document.getElementById('monzo-sync').disabled = !enabled || !monzo.connected;
+  document.getElementById('monzo-disconnect').disabled = !monzo.connected;
+  document.getElementById('monzo-status').textContent = monzo.status || '';
+  if (['queued', 'running', 'paused'].includes(monzo.job)) followMonzoStatus();
   form.elements.client_secret.value = '';
   form.elements.api_key.value = '';
   document.getElementById('xero-connection').textContent = data.xero.secret_configured
@@ -84,8 +107,16 @@ form.addEventListener('submit', async (event) => {
         max_calls: Number(value('max_calls')),
         pause_seconds: Number(value('pause_seconds')),
       },
+      monzo: {
+        client_id: value('monzo_client_id'), client_secret: value('monzo_client_secret'),
+        redirect_uri: value('monzo_redirect_uri'), report_start: value('monzo_report_start'),
+        account_ids: [...form.elements.monzo_account_ids.selectedOptions].map(option => option.value),
+        primary_bank_id: value('monzo_primary_bank_id'),
+        category_overrides: monzoOverrides(value('monzo_category_overrides')),
+      },
       plexus: { base_url: value('base_url'), api_key: value('api_key'), account_id: value('account_id') },
     });
+    accountSelectionDirty = false;
     render(result);
     status.textContent = 'Settings saved. No data fetch was started.';
   } catch (error) {
@@ -97,6 +128,7 @@ request()
   .then((data) => {
     render(data);
     status.textContent = '';
+    if (callbackResult === 'invalid' || callbackResult === 'failed') monzoStatus.textContent = callbackResult === 'invalid' ? 'Authorisation expired or was cancelled. Connect Monzo again.' : 'Monzo could not complete the connection. Check the OAuth credentials and callback URL, then retry.';
   })
   .catch((error) => {
     status.textContent = error.message;
@@ -105,3 +137,74 @@ request()
 form.elements.workspace_preset.addEventListener('change', () => {
   for (const name of Object.keys(featureLabels)) form.elements[name + '_enabled'].checked = (name === 'household') === (form.elements.workspace_preset.value === 'personal');
 });
+
+function renderMonzoPrimary(value = '') {
+  const primary = form.elements.monzo_primary_bank_id;
+  primary.replaceChildren(new Option('Automatic', ''));
+  for (const option of form.elements.monzo_account_ids.selectedOptions) primary.add(new Option(option.text, option.value));
+  primary.value = [...primary.options].some(option => option.value === value) ? value : '';
+}
+form.elements.monzo_account_ids.addEventListener('change', () => renderMonzoPrimary(form.elements.monzo_primary_bank_id.value));
+function monzoOverrides(text) {
+  const pairs = text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const index = line.indexOf('=');
+    if (index < 1 || !line.slice(index + 1).trim()) throw Error('Use Payee = Category for each Monzo override.');
+    return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
+  });
+  return Object.fromEntries(pairs);
+}
+async function monzoAction(action) {
+  const url = new URL(form.dataset.api, location.href);
+  url.searchParams.set('api', action);
+  const response = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: {
+    'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content,
+  }, body: '{}' });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Monzo request failed.');
+  return data;
+}
+const monzoStatus = document.getElementById('monzo-status');
+document.getElementById('monzo-connect').addEventListener('click', async () => {
+  try { const data = await monzoAction('monzo-connect'); location.assign(data.url); }
+  catch (error) { monzoStatus.textContent = error.message; }
+});
+document.getElementById('monzo-sync').addEventListener('click', async () => {
+  try { const data = await monzoAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }
+  catch (error) { monzoStatus.textContent = error.message; }
+});
+document.getElementById('monzo-disconnect').addEventListener('click', async () => {
+  try { render(await monzoAction('monzo-disconnect')); }
+  catch (error) { monzoStatus.textContent = error.message; }
+});
+const callbackResult = new URLSearchParams(location.search).get('monzo');
+if (callbackResult) {
+  const messages = { connected: 'Monzo connected. Approve access in the Monzo app, then refresh this page to see the available accounts.', invalid: 'Authorisation expired or was cancelled. Connect Monzo again.', failed: 'Monzo could not complete the connection. Check the OAuth credentials and callback URL, then retry.' };
+  if (messages[callbackResult]) monzoStatus.textContent = messages[callbackResult];
+}
+
+let monzoPollTimer;
+let accountSelectionDirty = false;
+form.elements.monzo_account_ids.addEventListener('change', () => { accountSelectionDirty = true; });
+function followMonzoStatus() {
+  clearTimeout(monzoPollTimer);
+  monzoPollTimer = setTimeout(async () => {
+    try {
+      const data = await request();
+      const monzo = data.monzo;
+      monzoStatus.textContent = monzo.status || '';
+      if (!accountSelectionDirty) {
+        const select = form.elements.monzo_account_ids;
+        const known = new Set([...select.options].map(option => option.value));
+        for (const account of monzo.accounts || []) {
+          if (!known.has(account.id)) select.add(new Option(account.name, account.id, false, (monzo.account_ids || []).includes(account.id)));
+          else [...select.options].find(option => option.value === account.id).text = account.name;
+        }
+        renderMonzoPrimary(form.elements.monzo_primary_bank_id.value);
+      }
+      if (['queued', 'running', 'paused'].includes(monzo.job)) followMonzoStatus();
+    } catch (error) { monzoStatus.textContent = error.message; }
+  }, 4000);
+}
+
+form.elements.monzo_enabled.addEventListener('change', () => { if (form.elements.monzo_enabled.checked) form.elements.xero_enabled.checked = false; });
+form.elements.xero_enabled.addEventListener('change', () => { if (form.elements.xero_enabled.checked) form.elements.monzo_enabled.checked = false; });

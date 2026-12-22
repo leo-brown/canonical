@@ -10,6 +10,7 @@ function cf_public_settings(): array
         'company_name' => $c['company_name'] ?? '',
         'workspace_preset' => $c['workspace_preset'] ?? 'personal',
         'household_buffer' => $c['household_buffer'] ?? 0,
+        'monzo' => cf_monzo_public($c),
         'xero' => [
             'client_id' => $c['xero']['client_id'] ?? '',
             'primary_bank_id' => $c['xero']['primary_bank_id'] ?? '',
@@ -87,7 +88,7 @@ function cf_save_settings(): void
             if (!is_array($item) || array_keys($item) !== ['enabled'] || !is_bool($item['enabled'])) cf_json(['error' => 'Choose module enablement.'], 422);
         }
         if (
-            array_diff(array_keys($input), ['revision', 'company_name', 'xero', 'plexus', 'modules', 'workspace_preset', 'household_buffer']) ||
+            array_diff(array_keys($input), ['revision', 'company_name', 'xero', 'monzo', 'plexus', 'modules', 'workspace_preset', 'household_buffer']) ||
             !is_string($input['company_name'] ?? null) ||
             strlen($input['company_name']) > 140 ||
             !is_array($x) ||
@@ -147,6 +148,13 @@ function cf_save_settings(): void
         $next['revision'] = ($c['revision'] ?? 0) + 1;
         $next['company_name'] = trim($input['company_name']);
         $next['modules'] = array_merge($c['modules'] ?? [], $modules);
+        if (isset($input['monzo'])) {
+            if (!is_array($input['monzo'])) cf_json(['error' => 'Check Monzo settings.'], 422);
+            $next['monzo'] = cf_monzo_validate($input['monzo'], $c['monzo'] ?? []);
+        }
+        if (($next['modules']['monzo']['enabled'] ?? false) && ($next['modules']['xero']['enabled'] ?? false)) {
+            cf_json(['error' => 'Choose one bank data provider for this workspace.'], 422);
+        }
         $next['xero'] = array_merge($c['xero'] ?? [], $x);
         if ($x['client_secret'] === '') {
             $next['xero']['client_secret'] = $c['xero']['client_secret'] ?? '';

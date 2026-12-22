@@ -27,7 +27,7 @@ if not missing:
 if missing:
     raise SystemExit('Required release source is missing: ' + ', '.join(missing))
 paths = []
-for pattern in ['*.js', '*.css', 'lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
+for pattern in ['*.js', '*.css', 'lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
     paths.extend(root.glob(pattern))
 paths.extend(root/name for name in ['index.php','settings.php','README.md'])
 exclude = {'app.js','model.js','style.css'}
@@ -43,9 +43,9 @@ with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
         if name == 'README.md':
             body = ('# Canonical\n\nA standalone, single-organisation cashflow forecasting tool.\n\n'
                     'Start with [deployment and configuration](docs/DEPLOYMENT.md). '
-                    'PHP, browser assets and the Python Xero integration ship together; '
+                    'PHP, browser assets and the Python bank integrations ship together; '
                     'all credentials, financial rules, provider caches and evidence stay in external private storage.\n\n'
-                    'The Settings page supports Xero Custom Connection credentials and optional Plexus settings. '
+                    'The Settings page supports Monzo OAuth, Xero Custom Connection and optional Plexus settings. '
                     'No provider calls occur when settings are saved.\n\n'
                     'This production bundle excludes development tests, tenant data and the legacy v1 dashboard. '
                     'Keep your development checkout for regression checks. MANIFEST.json contains source checksums.\n').encode()

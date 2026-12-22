@@ -27,7 +27,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
         'path' => cf_base_path() ?: '/',
         'secure' => !$localPreview,
         'httponly' => true,
-        'samesite' => 'Strict',
+        'samesite' => 'Lax',
     ]);
     session_start();
 }
@@ -59,6 +59,7 @@ require_once __DIR__ . '/state.php';
 require_once __DIR__ . '/plan-validation.php';
 require_once __DIR__ . '/sync.php';
 require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/monzo.php';
 require_once __DIR__ . '/strategy.php';
 require_once __DIR__ . '/api.php';
 

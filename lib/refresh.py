@@ -69,6 +69,9 @@ def queue_scheduled_refresh():
 
 
 def main():
+    if active('monzo'):
+        from monzo_refresh import run
+        return run()
     if not active("xero"):
         return 0
     os.umask(0o007)

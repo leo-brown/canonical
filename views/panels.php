@@ -32,7 +32,7 @@ if (!defined('CASHFLOW_ROOT')) {
   ><div id="analysis-events" class="analysis-event-list" aria-label="Chart milestones and loan events"></div
   ><div id="analysis-event-details" class="analysis-event-details" role="status" hidden></div
   ><p class="analysis-basis"
-    >Revenue is cash received including VAT. Closing cash covers all Xero cash accounts, matching the default Ledger view. Closing cash and total loans are month-end balances; credit cards
+    >Revenue is cash received including VAT. Closing cash covers all managed cash accounts, matching the default Ledger view. Closing cash and total loans are month-end balances; credit cards
     are separate. Financing payments show monthly cash outflows for repayments, interest and fees, excluding
     drawdowns and director dividends. Select a numbered marker for its event details.</p
   ><details id="financing-status" class="financing-status"></details
@@ -270,7 +270,7 @@ if (!defined('CASHFLOW_ROOT')) {
     ><div
       ><h2>Give each item a rule.</h2
       ><p class="muted"
-        >Patterns from Xero are suggestions. Review them, change them, or exclude an item.</p
+        >Patterns from imported bank transactions are suggestions. Review them, change them, or exclude an item.</p
       ></div
     ><label
       >Find an item<input

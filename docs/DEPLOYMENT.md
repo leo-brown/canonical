@@ -4,7 +4,7 @@
 
 Run `tools/init.py` as described in the README. Configuration and data paths must be outside the checkout and webroot. Supply `--base-path /canonical` if the app is served from a subdirectory; the default is a dedicated hostname/root path.
 
-The initializer creates a zero-balance workspace with no transactions or scenarios and both provider modules disabled. It never imports data or contacts a provider. Keep the application files read-only to the web process. Give the web process and worker shared access to private settings/data through a dedicated group: directories `2770`, configuration/data files `0640`. Keep the raw Xero cache worker-owned where possible.
+The initializer creates a zero-balance workspace with no transactions or scenarios and provider modules disabled. It never imports data or contacts a provider. Keep the application files read-only to the web process. Give the web process and worker shared access to private settings/data through a dedicated group: directories `2770`, configuration/data files `0640`. Keep the raw Xero cache worker-owned where possible.
 
 Set `CANONICAL_CONFIG_FILE` in both the web-server and worker environments. The example is `config/canonical.example.json`; secrets and real mappings belong only in the private copy.
 
@@ -18,7 +18,7 @@ The included `.htaccess` prevents direct downloads of helper source, private fil
 
 ## Modules and workers
 
-Enable and configure optional providers in Settings. Xero requires a Custom Connection client ID and secret. Plexus requires an HTTPS base URL, key and account scope. No provider settings are included in a new installation.
+Enable and configure optional providers in Settings. For Monzo, create a confidential client in [Monzo Developer Tools](https://developers.monzo.com/) and register the exact HTTPS callback URL displayed in Settings (`/oauth/monzo_callback.php` under the configured base path). Save credentials, click Connect Monzo, and approve the access request inside the Monzo app. Select the accounts to import and the main forecast account. Monzo requires PHP cURL. The server stores refresh tokens and transaction caches in private data storage. Xero requires a Custom Connection client ID and secret. Plexus requires an HTTPS base URL, key and account scope. No provider settings are included in a new installation.
 
 Run the dispatcher once per minute with the same private configuration:
 
@@ -26,7 +26,7 @@ Run the dispatcher once per minute with the same private configuration:
 * * * * * CANONICAL_CONFIG_FILE=/private/canonical/config.json /usr/bin/python3 /opt/canonical/lib/refresh.py
 ```
 
-Inactive or incomplete modules exit without provider requests. Active Xero refreshes use 08:00 and 18:00 Europe/London slots, locking, call budgets and resumable cooldowns. Plexus is an explicit manual refresh. An initial Xero import must be requested from the dashboard; settings saves never fetch data.
+Inactive or incomplete modules exit without provider requests. Active Monzo and Xero refreshes use 08:00 and 18:00 Europe/London slots, locking, call budgets and resumable cooldowns. Plexus is an explicit manual refresh. An initial Monzo import is queued after successful OAuth, while an initial Xero import is requested from the dashboard; settings saves never fetch data.
 
 The Python standard library supplies runtime dependencies. Install timezone data where the operating system does not provide it.
 

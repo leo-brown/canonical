@@ -13,6 +13,7 @@
       const preferences = () => ({ bank, includeActual, cashBasis: 'xero-v1' });
       function draw() {
         const { actuals, plan, model } = getState();
+        const monzo = actuals.provider === 'monzo';
         if (!data) return;
         statement = CanonicalLedger.statement(actuals, plan, model, data, { includeActual });
         const current = data.accounts.find((a) => a.id === data.bank),
@@ -78,9 +79,9 @@
               precise.format(statement.reportedOpening) +
               '; the ' +
               precise.format(statement.reconciliation) +
-              ' difference is for comparison only; projections use Xero book cash. '
+              ' difference is for comparison only; projections use recorded bank cash. '
             : '') +
-          'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.' +
+          (monzo ? 'All cash accounts matches the graph. Select an individual bank account to view its own transactions and balance. Forecast cash is assigned to the main account selected in Settings.' : 'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.') +
           (model.equityInfo
             ? ' The full equity receipt is included in bank cash; growth allocations are tracked separately.'
             : '');
@@ -118,16 +119,16 @@
                 (r.forecast
                   ? 'Expected cash movement from the saved forecast.'
                   : r.reconciled === false
-                    ? 'Recorded in Xero; not marked reconciled.'
-                    : 'Recorded in Xero.');
+                    ? (monzo ? 'Monzo transaction not yet settled.' : 'Recorded in Xero; not marked reconciled.')
+                    : (monzo ? 'Recorded in Monzo.' : 'Recorded in Xero.'));
               const source = r.invoice_id
                 ? `<a href="https://go.xero.com/${r.invoice_type === 'ACCREC' ? 'AccountsReceivable' : 'AccountsPayable'}/View.aspx?InvoiceID=${encodeURIComponent(r.invoice_id)}" target="_blank" rel="noopener">${esc(r.reference || 'Xero invoice')}</a>`
-                : esc(r.reference || '');
+                : esc(r.reference || (monzo && r.category ? r.category.replaceAll('_', ' ') : ''));
               return `<tr class="${r.reconciliation ? 'ledger-reconciliation' : r.forecast ? 'ledger-forecast' : ''}" title="${esc(note + ' Amount ' + precise.format(r.amount))}"><td>${dateName(r.overdue_planned ? r.planned_date : r.date)}${r.overdue_planned ? `<small>Unpaid · projected ${dateName(r.date)}</small>` : r.planned_date && r.planned_date !== r.date ? `<small>Planned ${dateName(r.planned_date)}</small>` : ''}</td><th scope="row">${description}${source ? `<small>${source}</small>` : ''}${all && r.bank_name ? `<small>${esc(r.bank_name)}</small>` : ''}${r.reconciliation ? `<small>Difference to Xero ${(r.adjustment > 0 ? '+' : '') + precise.format(r.adjustment)} · comparison only.</small>` : ''}</th><td><span class="ledger-kind">${esc(r.kind)}</span></td><td class="ledger-in">${r.amount > 0 && !r.reconciliation ? money(r.amount) : '—'}</td><td class="negative">${r.amount < 0 && !r.reconciliation ? money(-r.amount) : '—'}</td><td class="${r.balance < 0 ? 'negative' : ''}"><strong>${money(r.balance)}</strong></td></tr>`;
             })
             .join('');
         $('ledger-table').innerHTML =
-          `<caption>${esc(all ? 'All cash accounts' : current.name)} · ${dateName(statement.from)} – ${dateName(statement.last)} · VAT included</caption><thead><tr><th>Date</th><th>Transaction</th><th>Source</th><th>Money in</th><th>Money out</th><th>Balance</th></tr></thead><tbody><tr class="ledger-opening"><td>${dateName(statement.observed ? actuals.as_of : statement.from)}</td><th scope="row">${esc(openingLabel)}${openingBreakdown ? `<small>${esc(openingBreakdown)}</small><small>Direct Debit holdings are customer receipts already recorded in Xero. Payout to the main account transfers this cash; it does not add it again.</small>` : ''}</th><td></td><td></td><td></td><td><strong>${money(statement.opening)}</strong></td></tr>${cells || '<tr><td colspan="6">No movements in this period.</td></tr>'}</tbody>`;
+          `<caption>${esc(all ? 'All cash accounts' : current.name)} · ${dateName(statement.from)} – ${dateName(statement.last)}${monzo ? '' : ' · VAT included'}</caption><thead><tr><th>Date</th><th>Transaction</th><th>Source</th><th>Money in</th><th>Money out</th><th>Balance</th></tr></thead><tbody><tr class="ledger-opening"><td>${dateName(statement.observed ? actuals.as_of : statement.from)}</td><th scope="row">${esc(openingLabel)}${openingBreakdown ? `<small>${esc(openingBreakdown)}</small>${monzo ? '' : '<small>Direct Debit holdings are customer receipts already recorded in Xero. Payout to the main account transfers this cash; it does not add it again.</small>'}` : ''}</th><td></td><td></td><td></td><td><strong>${money(statement.opening)}</strong></td></tr>${cells || '<tr><td colspan="6">No movements in this period.</td></tr>'}</tbody>`;
         const more = data.has_more || statement.rows.length > limit;
         $('ledger-more').hidden = !more;
         $('ledger-more').textContent =
@@ -162,7 +163,7 @@
           nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of].join('|');
         try {
           if (nextKey !== key || !data || more) {
-            $('ledger-status').textContent = 'Loading cached Xero transactions…';
+            $('ledger-status').textContent = 'Loading cached bank transactions…';
             const offset = more ? data.transactions.length : 0,
               response = await api(
                 'ledger&bank=' +
@@ -181,7 +182,7 @@
               response.xero_updated !== (s.actuals.import_completed_at || s.actuals.data_updated_at)
             )
               throw Error(
-                'The ledger cache is catching up with the Xero snapshot. Try Ledger again shortly.',
+                'The ledger cache is catching up with the bank snapshot. Try Ledger again shortly.',
               );
             if (more)
               data = {

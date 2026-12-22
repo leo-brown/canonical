@@ -35,3 +35,7 @@ __pycache__/
 .DS_Store
 node_modules/
 coverage/
+# Monzo OAuth and raw bank data
+**/monzo-tokens.json
+**/monzo-accounts.json
+**/monzo-account-*.json

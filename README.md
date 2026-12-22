@@ -38,14 +38,15 @@ For a subdirectory installation, pass `--base-path /canonical` when initializing
 
 ## Optional modules
 
-Both modules are disabled initially. Enable them in **Settings** and provide their configuration. A sync button appears only when a module is both enabled and configured. Disabled modules cannot queue refreshes or run background imports.
+Provider modules are disabled initially. Enable them in **Settings** and provide their configuration. A sync button appears only when a module is both enabled and configured. Disabled modules cannot queue refreshes or run background imports.
 
 | Module | Configuration | Behaviour |
 | --- | --- | --- |
+| Monzo | Confidential OAuth client | Read-only transaction and available balance import for selected personal and joint GBP accounts. |
 | Xero | Custom Connection client ID and secret | Imports accounting data using request budgets, retained checkpoints and rate-limit pauses. Scheduled refreshes run only while the module is active. |
 | Plexus | HTTPS API URL, API key and account scope ID | Optional service/pipeline adapter. Fetches a compact pack only when explicitly requested. |
 
-Provider credentials are write-only in Settings: leaving a secret field blank preserves the saved value. Saving settings does not contact either provider. Disabling a module retains its private configuration and cached data.
+Provider credentials are write-only in Settings: leaving a secret field blank preserves the saved value. Saving settings does not contact providers. A workspace uses one bank source (Monzo or Xero). Disabling a module retains its private configuration and cached data.
 
 The application currently uses GBP and UK-oriented tax/calendar models. Business-specific tools such as director remuneration and valuation are optional calculations, not personal tax-return software. No product mix, lender or organisation-specific account mapping is preconfigured.
 
@@ -55,11 +56,13 @@ A workspace has one normalized transaction ledger with a stable bank-account ID 
 
 A bank transfer has paired outgoing/incoming entries linked to the same source transfer ID. Individual statements show their respective legs. The combined view excludes internal transfers from its transaction list, income and spending totals, so moving money between managed accounts does not change combined cash. Archived accounts retain their historical statements.
 
-The current import adapter supports multiple GBP bank accounts. Forecast spending is allocated to the selected main account, with separate handling for Direct Debit holdings. Manual bank imports, per-rule bank routing and foreign-exchange transfers are future extensions; a separate workspace can isolate an unrelated set of finances.
+Both bank adapters support multiple GBP bank accounts. Forecast spending is allocated to the selected main account, with separate handling for Direct Debit holdings. Manual bank imports, per-rule bank routing and foreign-exchange transfers are future extensions; a separate workspace can isolate an unrelated set of finances.
 
 ## Data and source separation
 
 `CANONICAL_CONFIG_FILE` points to a private JSON file. Its `storage` section locates saved rules, provider caches, evidence and forecast history. Keep these locations outside both the webroot and Git checkout. Example configuration files contain no credentials.
+
+The Monzo adapter discovers personal and joint GBP accounts after OAuth authorisation. Select one or more in Settings, choose the main cash account and optionally override Monzo categories by payee. Monzo permits full historical access shortly after authorisation and limits later requests to recent transactions. The importer retains previously fetched history by transaction ID. The dashboard anchors cash to the available balance of each account.
 
 The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Account names and balances are imported data, never source defaults.
 

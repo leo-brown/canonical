@@ -1,0 +1,213 @@
+"""Normalize Monzo transactions into Canonical's shared cash and ledger formats."""
+import datetime as dt
+import hashlib
+import re
+from collections import defaultdict
+from zoneinfo import ZoneInfo
+
+from actuals import ROOTS, infer, month_add, ident
+from .api import timestamp
+
+LONDON = ZoneInfo('Europe/London')
+CATEGORY_ROOT = {
+    'income': 'sales', 'salary': 'sales', 'mondo': 'sales',
+    'family': 'cogs', 'childcare': 'cogs', 'groceries': 'cogs', 'shopping': 'cogs',
+    'eating_out': 'cogs', 'entertainment': 'cogs', 'personal_care': 'cogs',
+    'self_care': 'cogs', 'transport': 'cogs', 'holidays': 'cogs', 'gifts': 'cogs',
+    'tax': 'people_tax', 'mortgages': 'financing', 'finances': 'financing',
+    'financing': 'financing', 'building_works': 'capex', 'home_improvement': 'capex',
+    'transfers': 'other', 'pots': 'other', 'cash': 'other',
+}
+CATEGORY_LABEL = {
+    'general': 'Uncategorised', 'mondo': 'Top-ups', 'pots': 'Pot transfers',
+    'finances': 'Financing', 'personal_care': 'Self care', 'self_care': 'Self care',
+}
+
+
+def normalise_category(value):
+    return re.sub(r'[^a-z0-9]+', '_', str(value or 'general').lower()).strip('_') or 'general'
+
+
+def transaction_fields(entry, overrides):
+    merchant = entry.get('merchant')
+    merchant = merchant if isinstance(merchant, dict) else {}
+    counterparty = entry.get('counterparty') or {}
+    label = str(merchant.get('name') or counterparty.get('name') or entry.get('description') or 'Bank movement').strip()
+    raw = normalise_category(entry.get('category') or merchant.get('category'))
+    metadata = entry.get('metadata') or {}
+    pot = raw == 'pots' or bool(metadata.get('pot_id')) or str(entry.get('description', '')).startswith('pot_')
+    category = 'pots' if pot else raw
+    if not pot:
+        for pattern, replacement in overrides.items():
+            if pattern.casefold() in label.casefold():
+                category = normalise_category(replacement)
+                break
+        if entry['amount'] > 0 and not merchant and category == 'general':
+            category = 'income'
+    root = CATEGORY_ROOT.get(category, 'operating')
+    return label[:250], raw, category, root
+
+
+def months_between(start, end):
+    month = start[:7]
+    while month <= end[:7]:
+        yield month
+        month = month_add(month, 1)
+
+
+def normalise_entries(account, cache, overrides, as_of):
+    rows = []
+    for entry in cache['transactions'].values():
+        if entry.get('decline_reason') or entry.get('amount') == 0:
+            continue
+        if type(entry.get('amount')) is not int or entry.get('currency', 'GBP') != 'GBP':
+            raise ValueError('Monzo transaction has an unsupported currency or amount.')
+        created = dt.datetime.fromisoformat(entry['created'].replace('Z', '+00:00')).astimezone(LONDON)
+        date = created.date().isoformat()
+        if not cache['coverage_start'] <= date <= as_of or (cache.get('coverage_since') and created < timestamp(cache['coverage_since'])):
+            continue
+        label, raw, category, root = transaction_fields(entry, overrides)
+        metadata = entry.get('metadata') or {}
+        transfer_id = metadata.get('p2p_transfer_id') or metadata.get('transfer_id')
+        counterparty = entry.get('counterparty') or {}
+        rows.append({
+            'id': 'Monzo:' + account['id'] + ':' + entry['id'], 'source_id': entry['id'],
+            'bank_id': account['id'], 'date': date, 'created': created.isoformat(),
+            'amount': entry['amount'] / 100, '_cents': entry['amount'], '_root': root,
+            'description': label, 'reference': str(entry.get('notes') or '')[:200],
+            'source': 'Monzo', 'category': category, 'monzo_category': raw,
+            'invoice_id': None, 'invoice_type': None, 'planned_date': None,
+            'transfer': root == 'other', 'internal_transfer': False, 'transfer_id': transfer_id,
+            '_counterparty_id': counterparty.get('account_id'),
+            'reconciled': bool(entry.get('settled')) if entry.get('settled') is not None else None,
+        })
+    return rows
+
+
+def identify_transfers(rows):
+    """Only pair opposite legs when Monzo supplies an explicit shared transfer reference."""
+    candidates = defaultdict(list)
+    for row in rows:
+        if row['transfer_id']:
+            candidates[row['transfer_id']].append(row)
+    for pair in candidates.values():
+        if len(pair) == 2 and pair[0]['bank_id'] != pair[1]['bank_id'] and pair[0]['date'] == pair[1]['date'] and sum(row['_cents'] for row in pair) == 0:
+            for row in pair:
+                row.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
+    for row in rows:
+        if row['internal_transfer'] or not row['_counterparty_id']:
+            continue
+        matches = [other for other in rows if not other['internal_transfer'] and other['bank_id'] == row['_counterparty_id'] and other['_counterparty_id'] == row['bank_id'] and other['date'] == row['date'] and other['_cents'] == -row['_cents']]
+        if len(matches) == 1:
+            other = matches[0]
+            reverse = [candidate for candidate in rows if not candidate['internal_transfer'] and candidate['bank_id'] == row['bank_id'] and candidate['_counterparty_id'] == other['bank_id'] and candidate['date'] == other['date'] and candidate['_cents'] == -other['_cents']]
+            if len(reverse) == 1:
+                for leg in (row, other):
+                    leg.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
+
+
+def build(accounts, as_of, imported_at, overrides=None, warnings=None):
+    """Each selected account keeps its statement; combined cash uses overlapping coverage."""
+    if not accounts:
+        raise ValueError('Choose at least one Monzo account.')
+    overrides = overrides or {}
+    as_of = str(as_of)
+    common_start = max(account['cache']['coverage_start'] for account in accounts)
+    starts = [timestamp(account['cache']['coverage_since']) for account in accounts if account['cache'].get('coverage_since')]
+    common_since = max(starts) if starts else None
+    warnings = list(warnings or [])
+    if any(account['cache']['coverage_start'] != common_start for account in accounts):
+        warnings.append('Combined history starts when all selected accounts have imported coverage; individual statements retain their earlier history.')
+    all_months = list(months_between(common_start, as_of))
+    nodes = {key: {'id': key, 'parent': None, 'label': label, 'kind': 'group'} for key, label in ROOTS}
+    lines = {}
+    histories = defaultdict(lambda: defaultdict(int))
+    dates = defaultdict(list)
+    flows = defaultdict(int)
+    inflows = defaultdict(int)
+    outflows = defaultdict(int)
+    all_rows = []
+    bank_accounts = []
+    ledger_accounts = []
+    for account in accounts:
+        balance = account['balance']
+        if balance.get('currency', 'GBP') != 'GBP' or type(balance.get('balance')) is not int:
+            raise ValueError('Monzo did not return a GBP account balance.')
+        bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True})
+        all_rows.extend(normalise_entries(account, account['cache'], overrides, as_of))
+    identify_transfers(all_rows)
+    per_bank = defaultdict(list)
+    for row in all_rows:
+        per_bank[row['bank_id']].append(row)
+        if row['date'] < common_start or (common_since and timestamp(row['created']) < common_since):
+            continue
+        amount = row['_cents']
+        month = row['date'][:7]
+        flows[month] += amount
+        # Keep the combined cash model balanced when the two legs are posted on different dates.
+        category = row['category']
+        if row['internal_transfer']:
+            category = 'internal_transfers'
+        root = row['_root']
+        group_id = 'monzo:category:' + category
+        nodes.setdefault(group_id, {
+            'id': group_id, 'parent': root, 'label': CATEGORY_LABEL.get(category, category.replace('_', ' ').capitalize()), 'kind': 'group',
+        })
+        line_id = 'monzo:item:' + ident(row['bank_id'], row['monzo_category'], row['description'].casefold())
+        lines.setdefault(line_id, {
+            'id': line_id, 'parent': group_id, 'label': row['description'], 'kind': 'line',
+            'monzo_category': row['monzo_category'], 'category': category, 'bank_id': row['bank_id'],
+        })
+        histories[line_id][month] += amount
+        dates[line_id].append(row['date'])
+        if root != 'other':
+            inflows[month] += max(0, amount)
+            outflows[month] += max(0, -amount)
+    for key, line in lines.items():
+        history = histories[key]
+        line['history'] = {month: amount / 100 for month, amount in sorted(history.items()) if amount}
+        line['transactions'] = len(dates[key])
+        line['last_seen'] = max(dates[key])
+        line['suggestion'] = infer(history, dates[key], as_of)
+        if nodes[line['parent']]['parent'] == 'other':
+            line['suggestion'].update(frequency='excluded', base=0, confidence='Transfer: no automatic spending forecast')
+    for account, bank in zip(accounts, bank_accounts):
+        entries = defaultdict(list)
+        amounts = defaultdict(int)
+        for row in per_bank[account['id']]:
+            month = row['date'][:7]
+            amounts[month] += row['_cents']
+            entries[month].append({key: value for key, value in row.items() if not key.startswith('_')})
+        position = account['balance']['balance']
+        bank_months = {}
+        for month in reversed(list(months_between(account['cache']['coverage_start'], as_of))):
+            end = position
+            position -= amounts[month]
+            bank_months[month] = {'count': len(entries[month]), 'amount': amounts[month] / 100, 'opening': position / 100, 'closing': end / 100}
+            entries[month].sort(key=lambda row: (row['created'], row['id']))
+        ledger_accounts.append({**bank, 'key': hashlib.sha256(account['id'].encode()).hexdigest()[:24],
+                                'opening': position / 100, 'months': bank_months, 'rows': dict(entries)})
+    closing_cash = sum(account['balance']['balance'] for account in accounts)
+    cash_history = {}
+    position = closing_cash
+    for month in reversed(all_months):
+        end = position
+        position -= flows[month]
+        cash_history[month] = {'opening': position / 100, 'closing': end / 100, 'adjustment': 0}
+    latest = month_add(as_of, -1)
+    snapshot = {
+        'schema_version': 2, 'provider': 'monzo', 'currency': 'GBP', 'as_of': as_of,
+        'generated_at': imported_at, 'data_updated_at': imported_at, 'import_completed_at': imported_at,
+        'months': all_months, 'cash': closing_cash / 100, 'cash_accounts': bank_accounts,
+        'history_accounts': [account['name'] for account in accounts], 'cash_history': cash_history,
+        'latest_full_month': latest, 'metrics': {'receipts': inflows[latest] / 100, 'payments': outflows[latest] / 100, 'net': (inflows[latest] - outflows[latest]) / 100},
+        'nodes': list(nodes.values()) + list(lines.values()),
+        'loans': [], 'feeds': [{'name': 'Monzo transactions', 'status': 'Complete', 'complete': imported_at}],
+        'warnings': warnings, 'control_difference': 0,
+        'basis': 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
+        'history_basis': 'Reconstructed from the latest available Monzo account balances and imported transactions.',
+        'recurring_sales': {'complete': True, 'templates': [], 'invoices': []},
+        'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
+        'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,
+    }
+    return snapshot, {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts}

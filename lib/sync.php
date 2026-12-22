@@ -12,6 +12,11 @@ function cf_next_xero_sync(int $success): int
     return $local->modify('+1 day')->setTime(8, 0)->getTimestamp();
 }
 
+function cf_bank_provider(): string
+{
+    return (cf_modules()['monzo']['enabled'] ?? false) ? 'monzo' : 'xero';
+}
+
 /** Derive refresh eligibility from cached imports without contacting a provider. */
 function cf_daily_sync_status(string $provider): array
 {
@@ -28,7 +33,11 @@ function cf_daily_sync_status(string $provider): array
     if ($success !== false) {
         $job['last_success_at'] = $stamp;
     }
-    if (!$plexus && $success !== false) {
+    if ($provider === 'monzo') {
+        if (($job['status'] ?? '') === 'disabled') $job['status'] = 'idle';
+        if (($job['status'] ?? '') !== 'paused') $job['next_allowed'] = 0;
+        $job['schedule'] = '08:00 and 18:00 Europe/London';
+    } elseif (!$plexus && $success !== false) {
         // Retire the old 24-hour gate; preserve a live provider retry pause.
         $job['next_allowed'] = max(cf_next_xero_sync($success),
             in_array($job['status'] ?? '', ['paused', 'error'], true) ? (int) ($job['next_allowed'] ?? 0) : 0);
@@ -46,7 +55,10 @@ function cf_request_sync(string $provider): void
         cf_json(['error' => 'Enable and configure this module in Settings first.'], 409);
     }
     $plexus = $provider === 'plexus';
-    $label = $plexus ? 'Plexus' : 'Xero';
+    $label = $plexus ? 'Plexus' : ucfirst($provider);
+    if ($provider === 'monzo' && !cf_monzo_connected(cf_runtime_config())) {
+        cf_json(['error' => 'Connect Monzo in Settings first.'], 409);
+    }
     $lockName = $plexus ? 'plexus-request.lock' : 'request.lock';
     $statusName = $plexus ? 'plexus-status.json' : 'sync-status.json';
     $requestName = $plexus ? 'plexus-request.json' : 'refresh-request.json';
@@ -73,7 +85,7 @@ function cf_request_sync(string $provider): void
                 ? 'Plexus has requested a rate-limit pause. Retry after ' .
                     gmdate('d M H:i', $until) .
                     ' UTC.'
-                : 'Xero was already updated. Next refresh: ' .
+                : $label . ' was already updated. Next refresh: ' .
                     gmdate('d M H:i', $until) .
                     ' UTC (08:00 and 18:00 UK time).';
             cf_json(['error' => $message, 'retry_after' => $until - time()], 429);

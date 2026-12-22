@@ -9,6 +9,8 @@ def active(name):
     settings = c.get(name, {})
     if name == 'xero':
         return bool(settings.get('client_id', '').strip() and settings.get('client_secret'))
+    if name == 'monzo':
+        return bool(settings.get('client_id', '').strip() and settings.get('client_secret') and settings.get('redirect_uri'))
     if name == 'plexus':
         scope = str(settings.get('account_id', ''))
         return bool(settings.get('base_url', '').startswith('https://') and

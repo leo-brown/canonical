@@ -9,6 +9,8 @@ function cf_dispatch_api($csrf): void
     $routes = [
         'settings',
         'modules',
+        'monzo-connect',
+        'monzo-disconnect',
         'valuation',
         'strategy',
         'actuals',
@@ -98,7 +100,7 @@ function cf_api_get(string $api): void
                 cf_json(
                     [
                         'error' =>
-                            'The Xero snapshot is being prepared. Use Update latest Xero data to request it.',
+                            'The bank snapshot is being prepared. Connect a provider in Settings.',
                     ],
                     503,
                 );
@@ -133,7 +135,7 @@ function cf_api_get(string $api): void
             cf_json(cf_daily_sync_status('plexus'));
             break;
         case 'sync':
-            cf_json(cf_daily_sync_status('xero'));
+            cf_json(cf_daily_sync_status(cf_bank_provider()));
             break;
         case 'rules':
             $plan = cf_preset_plan(cf_read('rules.json', cf_default_plan()));
@@ -159,6 +161,12 @@ function cf_api_post(string $api): void
         case 'strategy':
             cf_save_strategy();
             break;
+        case 'monzo-connect':
+            cf_monzo_start();
+            break;
+        case 'monzo-disconnect':
+            cf_monzo_disconnect();
+            break;
         case 'settings':
             cf_save_settings();
             break;
@@ -172,7 +180,7 @@ function cf_api_post(string $api): void
             cf_api_save_rules();
             break;
         case 'refresh':
-            cf_request_sync('xero');
+            cf_request_sync(cf_bank_provider());
             break;
         case 'plexus-refresh':
             cf_request_sync('plexus');

@@ -242,6 +242,11 @@ def build_ledger(database, state, snapshot=None):
     snapshot = snapshot or json.loads((state / "actuals.json").read_text())
     with closing(sqlite3.connect("file:" + str(database) + "?mode=ro", uri=True)) as db:
         data = extract(db, snapshot)
+    return publish_ledger(state, data)
+
+
+def publish_ledger(state, data):
+    """Publish normalized provider account rows using the shared generation format."""
     root = state / "ledger-cache"
     root.mkdir(mode=0o2770, exist_ok=True)
     root.chmod(0o2770)

@@ -34,6 +34,7 @@ def initialize(configuration, data_dir, xero_dir=None, base_path='', preset='per
     cfg['workspace_preset'] = preset
     cfg['household_buffer'] = 0
     cfg['xero']['report_start'] = today.replace(month=1, day=1).isoformat()
+    cfg['monzo']['report_start'] = today.replace(month=1, day=1).isoformat()
     sales = json.loads((ROOT / 'config/sales-model.example.json').read_text())
     sales['start'] = month + '-01'
     sales['assumptions_from'] = month + '-01'

@@ -409,7 +409,7 @@
           .filter((r) => !all || !r.internal_transfer)
           .map((r) => ({
             ...r,
-            kind: r.transfer ? 'Transfer' : r.reconciled === false ? 'Unreconciled' : 'Recorded',
+            kind: r.transfer ? 'Transfer' : r.reconciled === false ? (r.source === 'Monzo' ? 'Pending' : 'Unreconciled') : 'Recorded',
             forecast: false,
           }))
       : [];
@@ -427,7 +427,7 @@
             ? -1
             : b.reconciliation
               ? 1
-              : (b.amount > 0) - (a.amount > 0) || a.id.localeCompare(b.id)),
+              : (a.created && b.created ? Date.parse(a.created) - Date.parse(b.created) : (b.amount > 0) - (a.amount > 0)) || a.id.localeCompare(b.id)),
       )
       .map((r) => {
         cash += cents(r.amount);
