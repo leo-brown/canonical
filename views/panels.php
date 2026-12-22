@@ -23,7 +23,11 @@ if (!defined('CASHFLOW_ROOT')) {
         aria-controls="analysis-chart analysis-events analysis-event-details"
       />Show financing events</label
     ></div
-  ><div
+  ><section id="analysis-spending-controls" class="analysis-spending-controls" aria-label="Spending lines" hidden>
+    <div class="analysis-spending-heading"><strong>Spending lines</strong><span class="muted">Select categories to compare on the chart.</span></div>
+    <div id="analysis-spending-legend" class="analysis-legend"></div>
+    <details class="analysis-spending-details"><summary id="analysis-spending-detail-label">Individual categories</summary><div id="analysis-spending-breakdown"></div></details>
+  </section><div
     id="analysis-chart"
     class="analysis-chart"
     tabindex="0"

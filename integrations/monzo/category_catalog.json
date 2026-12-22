@@ -20,7 +20,7 @@
   "gifts": {"label":"Gifts","root":"cogs"},
   "housing": {"label":"Housing and rent","root":"operating"},
   "bills": {"label":"Household bills","root":"operating"},
-  "utilities": {"label":"Utilities","root":"operating"},
+  "utilities": {"label":"Other utilities","root":"operating"},
   "council_tax": {"label":"Council tax","root":"operating"},
   "insurance": {"label":"Insurance","root":"operating"},
   "subscriptions": {"label":"Subscriptions","root":"operating"},

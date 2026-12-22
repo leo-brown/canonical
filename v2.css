@@ -2788,6 +2788,25 @@ main {
   background: currentColor;
   border-radius: 2px;
 }
+.analysis-spending-controls {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 15px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.analysis-spending-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.analysis-spending-controls .analysis-legend { gap: 6px 16px; }
+.analysis-spending-controls .analysis-key.is-muted { opacity: .55; }
+.analysis-spending-details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.analysis-spending-details summary { cursor: pointer; font-weight: 500; }
+#analysis-spending-breakdown { display: grid; grid-template-columns: repeat(auto-fit,minmax(235px,1fr)); gap: 12px; padding-top: 12px; }
+.analysis-spending-category-group > strong { display: block; margin-bottom: 4px; }
+@media (max-width: 700px) {
+  .analysis-spending-controls { padding: 10px; }
+  #analysis-spending-breakdown { grid-template-columns: minmax(0,1fr); }
+}
 .analysis-revenue {
   color: #18945e;
   stroke: #18945e;
@@ -2840,6 +2859,7 @@ main {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+.analysis-line.analysis-spend-without-property { stroke-dasharray: 7 4; }
 .analysis-dot {
   fill: white;
   stroke-width: 2;

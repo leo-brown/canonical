@@ -45,6 +45,64 @@
     return { root: parent.id, group: topGroup };
   }
 
+  function spendingCategory(node, source, catalog = source) {
+    const { root, group } = ancestry(node, source);
+    // An allowance is a forecast of its original category, even when the
+    // cashflow model puts the manual line under a separate budget heading.
+    const allowance = node.id.startsWith(allowancePrefix) ? node.id.slice(allowancePrefix.length) : null;
+    const key = allowance ? categoryPrefix + allowance : group.id;
+    const section = sectionFor(root, allowance || key.replace(/^monzo:category:/, ''));
+    if (!section) return null;
+    const category = allowance && catalog.get(key);
+    const label = category?.label || (allowance ? node.label.replace(/ — variable allowance$/, '') : group.label);
+    return { key, label, section, root };
+  }
+
+  // The Analysis graph uses the same category assignments as the Spending
+  // report, with the actual-plus-forecast values from the current cash model.
+  function analysisSeries(model, financingPayments) {
+    const length = model.months.length;
+    const totals = new Map(sections.map(section => [section.id, Array(length).fill(0)]));
+    const components = new Map();
+    function add(category, amounts) {
+      if (!components.has(category.key)) {
+        components.set(category.key, { ...category, values: Array(length).fill(0) });
+      }
+      const component = components.get(category.key).values;
+      const total = totals.get(category.section);
+      for (let i = 0; i < length; i++) {
+        const value = amounts[i];
+        component[i] = component[i] === null || value === null ? null : component[i] + value;
+        total[i] = total[i] === null || value === null ? null : total[i] + value;
+      }
+    }
+    for (const node of model.map.values()) {
+      if (node.kind !== 'line') continue;
+      const category = spendingCategory(node, model.map);
+      if (!category || category.root === 'financing') continue;
+      const values = model.values.get(node.id);
+      if (values) add(category, model.months.map((_, i) => -cents(values[i])));
+    }
+    // Borrowing proceeds cannot offset repayments. Reuse the financing
+    // outflow series from Analysis for the financing portion of debt spending.
+    add({ key: 'finance-payments', section: 'debt', label: 'Loan repayments & fees' },
+      financingPayments.map(value => Number.isFinite(value) ? cents(value) : null));
+    const pounds = values => values.map(value => value === null ? null : value / 100);
+    const sumSections = ids => Array.from({ length }, (_, i) => {
+      const values = ids.map(id => totals.get(id)[i]);
+      return values.some(value => value === null) ? null : sum(values);
+    });
+    return {
+      sections: sections.map(section => ({ ...section, values: pounds(totals.get(section.id)),
+        components: [...components.values()].filter(component => component.section === section.id)
+          .sort((a, b) => a.label.localeCompare(b.label))
+          .map(component => ({ ...component, values: pounds(component.values) })),
+      })),
+      household: pounds(sumSections(['daily', 'family'])),
+      withoutPropertyWorks: pounds(sumSections(sections.filter(section => section.id !== 'major').map(section => section.id))),
+    };
+  }
+
   function coverage(snapshot, year) {
     const asOf = snapshot.as_of.slice(0, 7);
     const months = (snapshot.months || []).filter(m => m.startsWith(year) && m <= asOf);
@@ -71,16 +129,10 @@
     const groups = new Map();
 
     function groupFor(node, source) {
-      const { root, group } = ancestry(node, source);
-      // Forecast allowances use actual category keys, even when their manual
-      // rows sit beneath a separate budget heading in the cashflow model.
-      const allowance = node.id.startsWith(allowancePrefix) ? node.id.slice(allowancePrefix.length) : null;
-      const key = allowance ? categoryPrefix + allowance : group.id;
+      const category = spendingCategory(node, source, map);
+      if (!category) return null;
+      const { key, label, section } = category;
       if (groups.has(key)) return groups.get(key);
-      const section = sectionFor(root, allowance || key.replace(/^monzo:category:/, ''));
-      if (!section) return null;
-      const category = allowance && map.get(key);
-      const label = category?.label || (allowance ? node.label.replace(/ — variable allowance$/, '') : group.label);
       const entry = { id: key, label, section, monthly: {}, forecast: 0, payees: new Map() };
       groups.set(key, entry);
       return entry;
@@ -245,5 +297,5 @@
     });
     return { render };
   }
-  return { summarize, coverage, create, sections, sectionFor };
+  return { summarize, coverage, create, sections, sectionFor, analysisSeries };
 });

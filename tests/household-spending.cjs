@@ -62,3 +62,35 @@ assert.equal(refundMonth.totals['2026'],split.totals['2026']);
 assert.equal(refundMonth.breakdown.find(s=>s.id==='daily').items.find(g=>g.label==='Transport').selected,-5000);
 
 console.log('PASS: annual household spending, expense groups, net refunds, partial months, project exclusion and forecast allowances.');
+
+// Analysis and Spending share the categories, including allowances under a
+// different cashflow heading, while capital works and projects have separate lines.
+const chartNodes = [
+  {id:'people_tax',kind:'group',parent:null,label:'Taxes'},
+  {id:'capex',kind:'group',parent:null,label:'Capital'},
+  {id:'monzo:category:tax',kind:'group',parent:'people_tax',label:'Tax'},
+  {id:'monzo:category:building_works',kind:'group',parent:'capex',label:'Building works'},
+  {id:'tax-payment',kind:'line',parent:'monzo:category:tax',label:'Tax'},
+  {id:'building-payment',kind:'line',parent:'monzo:category:building_works',label:'Building'},
+  {id:'monzo:category:utilities',kind:'group',parent:'operating',label:'Other utilities'},
+  {id:'water',kind:'line',parent:'monzo:category:utilities',label:'Water'},
+];
+const chartMap = new Map([...snapshot.nodes,...map.values(),...chartNodes].map(node=>[node.id,node]));
+const chartValues = new Map([
+  ['food',[-100,-200]], ['refund',[0,50]], [allowance.id,[-125,-125]],
+  ['payee:family',[-20,-20]], ['manual:household-budget:childcare',[-10,-10]],
+  ['payee:gifts',[-5,-10]], ['payee:charity',[-5,-10]],
+  ['payee:gas',[-200,-100]], ['payee:electricity',[-300,-250]], ['water',[-15,-15]],
+  ['building-payment',[-4560,0]], ['tax-payment',[-1400,-1400]], ['hotel',[-9999,0]],
+]);
+const analysis = S.analysisSeries({months:['2026-04','2026-05'],map:chartMap,values:chartValues},[500,null]);
+const get = id=>analysis.sections.find(section=>section.id===id);
+assert.deepEqual(get('daily').values,[225,275]);
+assert.deepEqual(get('family').values,[30,30]);
+assert.deepEqual(analysis.household,[255,305]);
+assert.deepEqual(get('gifts').values,[10,20]);
+assert.deepEqual(get('utilities').values,[515,365]);
+assert.deepEqual(get('utilities').components.find(category=>category.label==='Other utilities').values,[15,15]);
+assert.deepEqual(get('major').values,[4560,0]);
+assert.deepEqual(get('debt').values,[1900,null]);
+assert.deepEqual(analysis.withoutPropertyWorks,[2680,null]);
