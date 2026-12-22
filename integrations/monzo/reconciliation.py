@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 10
+RECONCILIATION_VERSION = 11
 
 
 def canonical_category(category):
@@ -15,7 +15,7 @@ def canonical_category(category):
 def categories(state):
     result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
-    result.update({f'mortgage:{key}': {'label': f'{"Loan" if mortgage.get("kind") in ("family_loan", "personal_loan") else "Mortgage"} — {mortgage["name"]}', 'root': 'financing'}
+    result.update({f'mortgage:{key}': {'label': f'{"Loan" if mortgage.get("kind") in ("family_loan", "personal_loan", "utility_arrears") else "Mortgage"} — {mortgage["name"]}', 'root': 'financing'}
                    for key, mortgage in (state.get('mortgages') or {}).items()})
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}
                    for key, name in (state.get('salary_sources') or {}).items()})
@@ -65,7 +65,9 @@ def classify(row, state, catalog):
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='financing', transfer=False, reconciliation_status='automatic', reconciliation_rule_kind='mortgage')
         return
     bank_rule = (state.get('counterparty_rules') or {}).get(row.get('reconciliation_counterparty'), {})
-    rule = bank_rule.get('category') or (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
+    reference = ' '.join((row.get('reference') or '').casefold().split())
+    reference_rule = (state.get('reference_rules') or {}).get(payee + ':' + reference) if reference else None
+    rule = reference_rule or bank_rule.get('category') or (state.get('account_payees') or {}).get(account_payee) or (state.get('payees') or {}).get(payee)
     if not rule:
         rule = next((category for pattern, category in (state.get('merchant_patterns') or {}).items() if pattern.casefold() in row['description'].casefold()), None)
     decision = decisions.get(row['id'])
@@ -77,7 +79,9 @@ def classify(row, state, catalog):
     if category.startswith('salary:') and row['amount'] <= 0:
         category = base
         decision = rule = None
-    if bank_rule.get('category') and category == canonical_category(bank_rule['category']):
+    if reference_rule and not decision:
+        row['reconciliation_rule_kind'] = 'reference'
+    elif bank_rule.get('category') and category == canonical_category(bank_rule['category']):
         if bank_rule.get('label'):
             row['reconciliation_source_label'] = bank_rule['label']
         if not decision:

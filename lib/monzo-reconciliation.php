@@ -4,7 +4,7 @@ declare(strict_types=1);
 function cf_reconciliation_state(): array
 {
     return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
-        'account_payees' => [], 'income_attributions' => [], 'attention' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+        'account_payees' => [], 'reference_rules' => [], 'income_attributions' => [], 'attention' => [], 'counterparty_rules' => [], 'mortgages' => [], 'external_project_payments' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
 function cf_reconciliation_base_catalog(): array
@@ -23,7 +23,7 @@ function cf_reconciliation_catalog(array $state): array
 {
     $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
-    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => (in_array($mortgage['kind'] ?? '', ['family_loan', 'personal_loan'], true) ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing'];
+    foreach ($state['mortgages'] as $key => $mortgage) $catalog['mortgage:' . $key] = ['label' => (in_array($mortgage['kind'] ?? '', ['family_loan', 'personal_loan', 'utility_arrears'], true) ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing'];
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
     return $catalog;
 }
@@ -80,6 +80,11 @@ function cf_reconciliation_assignment(array $row, array $state): array
     if (isset($state['mortgages'][$row['mortgage_match'] ?? ''])) return ['category' => 'mortgage:' . $row['mortgage_match'], 'status' => 'automatic', 'rule_kind' => 'mortgage'];
     $decision = $state['transactions'][$row['id']] ?? null;
     if ($decision !== null) return ['category' => cf_reconciliation_category($decision), 'status' => 'confirmed'];
+    $reference = strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')));
+    $reference_key = ($row['reconciliation_payee'] ?? '') . ':' . $reference;
+    if ($reference !== '' && isset($state['reference_rules'][$reference_key])) {
+        return ['category' => cf_reconciliation_category($state['reference_rules'][$reference_key]), 'status' => 'rule', 'rule_kind' => 'reference', 'reason' => 'Matching payment reference' . (!empty($row['utility_arrears_allocation']) ? ' · £' . number_format($row['utility_arrears_allocation'], 2) . ' allocated to utility arrears' : '')];
+    }
     $bank_rule = $state['counterparty_rules'][$row['reconciliation_counterparty'] ?? ''] ?? null;
     if (cf_reconciliation_category($bank_rule['category'] ?? '') === 'income' && $row['amount'] > 0 && isset($state['income_attributions'][$row['id']])) {
         $attribution = $state['income_attributions'][$row['id']];
@@ -275,7 +280,8 @@ function cf_reconciliation_save(array $input): array
                     if (($assignment['rule_kind'] ?? '') === 'income_attribution') unset($state['income_attributions'][$id]);
                     elseif ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
                     elseif ($assignment['status'] === 'rule') {
-                        if (($assignment['rule_kind'] ?? '') === 'bank_account') unset($state['counterparty_rules'][$row['reconciliation_counterparty']]);
+                        if (($assignment['rule_kind'] ?? '') === 'reference') unset($state['reference_rules'][($row['reconciliation_payee'] ?? '') . ':' . strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')))]);
+                        elseif (($assignment['rule_kind'] ?? '') === 'bank_account') unset($state['counterparty_rules'][$row['reconciliation_counterparty']]);
                         elseif (isset($state['account_payees'][$row['reconciliation_account_payee']])) unset($state['account_payees'][$row['reconciliation_account_payee']]);
                         elseif (isset($state['payees'][$row['reconciliation_payee']])) unset($state['payees'][$row['reconciliation_payee']]);
                         else foreach ($state['merchant_patterns'] as $pattern => $category) {
@@ -291,11 +297,15 @@ function cf_reconciliation_save(array $input): array
                 unset($state['attention'][$id]);
                 if (!empty($change['remember'])) {
                     $bank_scope = ($change['remember_scope'] ?? '') === 'counterparty';
+                    $reference_scope = ($change['remember_scope'] ?? '') === 'reference' || ($assignment['rule_kind'] ?? '') === 'reference';
+                    $reference = strtolower(trim(preg_replace('/\s+/', ' ', $row['reference'] ?? '')));
+                    if ($reference_scope && $reference === '') cf_json(['error' => 'This transaction has no payment reference to remember.'], 422);
                     if ($bank_scope && empty($row['reconciliation_counterparty'])) cf_json(['error' => 'This transaction has no bank account identifier to remember.'], 422);
-                    $key = $bank_scope ? $row['reconciliation_counterparty'] : (strpos($category, 'salary') === 0 ? $row['reconciliation_account_payee'] : $row['reconciliation_payee']);
+                    $key = $reference_scope ? $row['reconciliation_payee'] . ':' . $reference : ($bank_scope ? $row['reconciliation_counterparty'] : (strpos($category, 'salary') === 0 ? $row['reconciliation_account_payee'] : $row['reconciliation_payee']));
                     if (isset($remembered[$key]) && $remembered[$key] !== $category) cf_json(['error' => 'Matching payee rules have conflicting categories. Save the exceptions individually.'], 422);
                     $remembered[$key] = $category;
-                    if ($bank_scope) $state['counterparty_rules'][$key] = array_merge($state['counterparty_rules'][$key] ?? [], ['category' => $category]);
+                    if ($reference_scope) $state['reference_rules'][$key] = $category;
+                    elseif ($bank_scope) $state['counterparty_rules'][$key] = array_merge($state['counterparty_rules'][$key] ?? [], ['category' => $category]);
                     elseif (strpos($category, 'salary') === 0) $state['account_payees'][$row['reconciliation_account_payee']] = $category;
                     else {
                         unset($state['account_payees'][$row['reconciliation_account_payee']]);

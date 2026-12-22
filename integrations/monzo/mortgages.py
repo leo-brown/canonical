@@ -91,10 +91,10 @@ def mortgage_record(key, mortgage, rows, as_of):
             balance = max(0, balance - paid + interest)
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
-    term = 600 if open_ended else max(1, initial_term - len(after))
+    term = 600 if open_ended else remaining_term(current, rate, mortgage['payment']) if mortgage.get('kind') == 'utility_arrears' else max(1, initial_term - len(after))
     planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']
-    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional')}
+    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason')}
     safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=bool(after) and not interest_only, remaining_term=None if open_ended else term)
     loan = {'name': mortgage['name'], 'line_id': 'monzo:mortgage:' + key, 'balance': current, 'mortgage': safe}
     if external:

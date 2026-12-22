@@ -61,11 +61,11 @@ function makeRow(row) {
   if(row.status==='automatic') { category.append(element('strong',categoryName(row.category)), element('small',row.reason || 'Automatically reconciled')); action.append(element('span',row.rule_kind==='mortgage'?'Mortgage repayment':'Transfer')); }
   else {
     const select=categorySelect(row); const remember=element('input'); remember.type='checkbox';
-    const rememberLabel=element('label',undefined,'remember-payee'); rememberLabel.append(remember,document.createTextNode(row.can_remember_account?'Remember bank account':'Remember payee')); rememberLabel.title=row.can_remember_account?'Match the same bank account, direction and Monzo account.':'Apply to matching payee and direction. Salary rules apply to this account.';
-    const reason = row.rule_kind==='statement_category' ? row.reason : row.rule_kind==='income_attribution' ? 'HSBC statement · ' + row.reason : row.status==='pending' ? 'Suggested · ' + row.reason : row.status==='rule' ? (row.rule_kind==='bank_account' ? 'Reconciled by bank account rule' + (row.source_label ? ' · ' + row.source_label : '') : 'Reconciled by payee rule') : 'Reconciled individually';
+    const rememberLabel=element('label',undefined,'remember-payee'); rememberLabel.append(remember,document.createTextNode(row.rule_kind==='reference'?'Remember payment reference':row.can_remember_account?'Remember bank account':'Remember payee')); rememberLabel.title=row.can_remember_account?'Match the same bank account, direction and Monzo account.':'Apply to matching payee and direction. Salary rules apply to this account.';
+    const reason = row.rule_kind==='statement_category' ? row.reason : row.rule_kind==='income_attribution' ? 'HSBC statement · ' + row.reason : row.status==='pending' ? 'Suggested · ' + row.reason : row.status==='rule' ? (row.rule_kind==='reference' ? (row.reason || 'Reconciled by payment reference') : row.rule_kind==='bank_account' ? 'Reconciled by bank account rule' + (row.source_label ? ' · ' + row.source_label : '') : 'Reconciled by payee rule') : 'Reconciled individually';
     category.append(select,rememberLabel,element('small',reason));
     const button=element('button',row.status==='pending'?'Confirm':'Update','button button-dark'); button.type='button';
-    button.onclick=()=>saveChanges([{id:row.id,category:select.value,remember:remember.checked,remember_scope:row.can_remember_account?'counterparty':'payee'}]); action.append(button);
+    button.onclick=()=>saveChanges([{id:row.id,category:select.value,remember:remember.checked,remember_scope:row.rule_kind==='reference'?'reference':row.can_remember_account?'counterparty':'payee'}]); action.append(button);
     if(row.status!=='pending') {
       const clear=element('button',row.status==='rule'?'Forget rule':'Clear'); clear.type='button';
       clear.onclick=()=>{if(row.status==='rule'&&!window.confirm('Forget the remembered category for matching payee transactions?')) return; saveChanges([{id:row.id,clear:true}]);};action.append(clear);
@@ -150,7 +150,7 @@ $('reconcile-filter-category').onchange=()=>{desiredCategory=$('reconcile-filter
 $('reconcile-prev').onclick=()=>{offset=Math.max(0,offset-50);load();};
 $('reconcile-next').onclick=()=>{offset+=50;load();};
 $('reconcile-confirm-page').onclick=()=>{
-  const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&!row.attention&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked,remember_scope:row.can_remember_account?'counterparty':'payee'}));
+  const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&!row.attention&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked,remember_scope:row.rule_kind==='reference'?'reference':row.can_remember_account?'counterparty':'payee'}));
   if(changes.length) saveChanges(changes);
 };
 $('reconcile-category-form').onsubmit=event=>{event.preventDefault();const type=$('reconcile-category-type').value;saveChanges([],type==='salary'?'add_salary':'add_category',{name:$('reconcile-category-name').value,root:type});};

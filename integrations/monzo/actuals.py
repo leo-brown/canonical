@@ -151,6 +151,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     outflows = defaultdict(int)
     account_rows = defaultdict(list)
     for row in all_rows:
+        row.pop('utility_arrears_allocation', None)
         classify(row, reconciliation, catalog)
         account_rows[row['bank_id']].append(row)
     bank_accounts = []
@@ -190,8 +191,40 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     legacy_categories = defaultdict(set)
     for row in eligible:
         legacy_categories[(row['bank_id'], row['monzo_category'], row['description'].casefold())].add(row['_rule_category'])
+    # A utility repayment arrangement uses a single bank debit for current energy
+    # and arrears. Allocate at most the agreed repayment per month and cap it at
+    # the recorded outstanding balance. The bank statement still carries one row.
+    arrears_parts = {}
+    arrears_rows = defaultdict(list)
+    for key, obligation in mortgages.items():
+        if obligation.get('kind') != 'utility_arrears':
+            continue
+        outstanding = round(obligation['balance'] * 100)
+        monthly = round(obligation['payment'] * 100)
+        by_month = defaultdict(int)
+        for row in sorted(all_rows, key=lambda item: (item['created'], item['id'])):
+            if (row['date'] <= obligation['balance_as_of'] or row['_cents'] >= 0 or row['category'] != obligation.get('energy_category') or
+                    row.get('bank_id') != obligation.get('bank_id') or row.get('reference','').casefold().strip() != obligation.get('match_reference','').casefold().strip()):
+                continue
+            month = row['date'][:7]
+            allocated = min(outstanding, monthly - by_month[month], -row['_cents'])
+            if allocated <= 0:
+                continue
+            outstanding -= allocated
+            by_month[month] += allocated
+            part = {**row, 'category': 'mortgage:' + key, '_root': 'financing', '_rule_category': 'mortgage:' + key, '_cents': -allocated, 'amount': -allocated / 100}
+            arrears_parts[row['id']] = part
+            arrears_rows[key].append(part)
+            row['utility_arrears_allocation'] = allocated / 100
     def allocated_rows():
         for row in eligible:
+            if row['id'] in arrears_parts:
+                part = arrears_parts[row['id']]
+                yield part
+                remaining = row['_cents'] - part['_cents']
+                if remaining:
+                    yield {**row, '_cents': remaining, 'amount': remaining / 100}
+                continue
             attribution = row.get('income_attribution')
             if attribution:
                 for category, amount in attribution['parts'].items():
@@ -210,7 +243,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         salary_source = category.startswith('salary:')
         mortgage_id = category.split(':', 1)[1] if category.startswith('mortgage:') else None
         mortgage = mortgages.get(mortgage_id)
-        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'mortgages') if mortgage else 'salary' if salary_source else category
+        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'mortgages') if mortgage else 'salary' if salary_source else category
         group_id = 'monzo:category:' + group_category
         nodes.setdefault(group_id, {
             'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
@@ -257,11 +290,11 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
     if mortgages:
         nodes.setdefault('monzo:category:mortgages', {'id':'monzo:category:mortgages','parent':'financing','label':'Mortgages','kind':'group'})
         for key, mortgage in mortgages.items():
-            matched = [row for row in all_rows if row['category'] == 'mortgage:' + key]
+            matched = [row for row in all_rows if row['category'] == 'mortgage:' + key] + arrears_rows[key]
             loan, suggestion = mortgage_record(key, mortgage, matched, as_of)
             loans.append(loan)
-            parent = 'monzo:category:financing' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'monzo:category:mortgages'
-            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan') else 'Mortgages','kind':'group'})
+            parent = 'monzo:category:financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'monzo:category:mortgages'
+            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'Mortgages','kind':'group'})
             line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':parent,'label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
             line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion)
     for account, bank in zip(accounts, bank_accounts):

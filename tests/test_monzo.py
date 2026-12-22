@@ -79,6 +79,28 @@ class MonzoActuals(unittest.TestCase):
         self.assertTrue(line['suggestion']['loan']['open_ended'])
         self.assertEqual(line['cash_events'][0]['amount'],-178.67)
 
+    def test_energy_reference_rules_and_arrears_split_leave_bank_cash_unchanged(self):
+        from integrations.monzo.reconciliation import payee_keys
+        first = {**tx('electric1', -18000, 'general', 'Example energy'), 'notes': 'electric-dd'}
+        second = {**tx('electric2', -12000, 'general', 'Example energy'), 'notes': 'electric-dd'}
+        gas = {**tx('gas', -8000, 'general', 'Example energy'), 'notes': 'gas-dd'}
+        bank = account('acc_a', 'Personal', 50000, first, second, gas)
+        payee, _ = payee_keys({'bank_id':'acc_a','amount':-180,'description':'Example energy'})
+        state = {'categories': {'electricity':{'label':'Electricity','root':'operating'}, 'gas':{'label':'Gas','root':'operating'}},
+                 'reference_rules': {payee+':electric-dd':'electricity',payee+':gas-dd':'gas'},
+                 'mortgages': {'arrears': {'name':'Example arrears','kind':'utility_arrears','lender':'Example energy','balance':250,
+                    'principal':250,'settled':0,'balance_as_of':'2025-01-01','rate':0,'payment':100,'cash_payment':100,'payment_day':15,
+                    'bank_id':'acc_a','energy_category':'electricity','match_reference':'electric-dd','repayment_style':'contractual_balance'}}}
+        before, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        self.assertEqual(snapshot['cash_history'], before['cash_history'])
+        self.assertEqual(len(ledger['accounts'][0]['rows']['2025-01']), 3)
+        self.assertEqual(sum(r.get('utility_arrears_allocation',0) for r in ledger['accounts'][0]['rows']['2025-01']), 100)
+        self.assertEqual(snapshot['loans'][0]['balance'], 150)
+        self.assertEqual(snapshot['loans'][0]['mortgage']['remaining_term'], 2)
+        amounts = {n['category']: n['history']['2025-01'] for n in snapshot['nodes'] if n['kind']=='line'}
+        self.assertEqual(amounts, {'electricity':-200,'gas':-80,'mortgage:arrears':-100})
+
     def test_retirement_asset_is_excluded_from_available_cash(self):
         bank = account('acc_a', 'Personal', 10000)
         state = {'retirement_assets': {'pension': {'name': 'Example pension', 'provider': 'Example investor', 'value': 100000, 'as_of': '2025-01-20', 'history': []}}}
