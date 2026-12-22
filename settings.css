@@ -45,8 +45,8 @@
   font-weight: 600;
   text-transform: capitalize;
 }
-.module-toggle { display: flex; align-items: center; gap: .6rem; margin: 1rem 0; }
-.module-toggle input { width: auto; }
+.settings-card .module-toggle { flex-direction: row; align-items: center; gap: .6rem; margin: 1rem 0; }
+.module-toggle input, .monzo-account-checkbox input { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; }
 
 .monzo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 #monzo-settings textarea { width: 100%; min-height: 90px; box-sizing: border-box; }
@@ -59,6 +59,6 @@
 .monzo-credential-warning { color: #a64231; font-weight: 600; }
 
 #monzo-account-options { display: grid; gap: 8px; margin: 8px 0; }
-.monzo-account-checkbox { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; cursor: pointer; }
-.monzo-account-checkbox input { width: auto; margin-top: 3px; }
+.settings-card .monzo-account-checkbox { flex-direction: row; align-items: flex-start; gap: 8px; padding: 5px 0; font-weight: 500; cursor: pointer; }
+.monzo-account-checkbox input { margin-top: 3px; }
 .monzo-account-checkbox small { display: block; margin-top: 2px; }
