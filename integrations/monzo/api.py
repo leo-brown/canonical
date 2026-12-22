@@ -140,24 +140,33 @@ def transactions(token, account_id, start, end, progress=None):
                 raise ValueError('Too many Monzo transactions share one timestamp; import cannot safely continue.')
             middle = lower + (upper - lower) / 2
             # Overlap at the split so either inclusive or exclusive timestamp boundaries work.
-            return {**interval(middle - dt.timedelta(milliseconds=1), upper),
-                    **interval(lower, middle + dt.timedelta(milliseconds=1))}
+            yield from interval(middle - dt.timedelta(milliseconds=1), upper)
+            yield from interval(lower, middle + dt.timedelta(milliseconds=1))
+            return
         result = {}
         for entry in page:
             if not isinstance(entry.get('id'), str) or not entry.get('created'):
                 raise ValueError('Monzo returned a transaction without an ID or date.')
             result[entry['id']] = entry
-        return result
+        yield lower, upper, result
 
     count = 0
     current = end
+    max_width = dt.timedelta(days=30)
+    min_width = dt.timedelta(seconds=1)
+    width = max_width
     while current > start:
-        lower = max(start, current - dt.timedelta(days=30))
-        result = interval(lower, current)
-        count += len(result)
-        if progress:
-            progress(count)
-        yield lower, current, result
+        lower = max(start, current - width)
+        for first, last, result in interval(lower, current):
+            count += len(result)
+            if progress:
+                progress(count)
+            yield first, last, result
+            # Target comfortably below the page cap using the density just observed.
+            # Each complete leaf can be checkpointed even if authorisation expires
+            # in the next leaf of a split window.
+            scale = max(0.5, min(2, 75 / max(1, len(result))))
+            width = max(min_width, min(max_width, (last - first) * scale))
         if lower == start:
             break
         current = lower + dt.timedelta(milliseconds=1)

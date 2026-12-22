@@ -88,23 +88,45 @@ def sync_account(account, settings, token, authorised_at, status, progress_lock=
     progress_lock = progress_lock or Lock()
     old_index = sorted((api.timestamp(row['created']), entry_id) for entry_id, row in cache['transactions'].items())
     old_dates = [when for when, entry_id in old_index]
+    last_checkpoint = 0
+    dirty = False
+    scanned = None
+
+    def checkpoint():
+        nonlocal dirty, last_checkpoint
+        if not dirty:
+            return
+        covered = api.timestamp(cache['ranges'][-1][0])
+        cache['coverage_since'] = api.utc_string(covered)
+        cache['coverage_start'] = covered.astimezone(ZoneInfo('Europe/London')).date().isoformat()
+        atomic_json(STATE / path, cache)
+        with progress_lock:
+            progress = status.setdefault('account_progress', {})
+            progress[account['id']] = {'name': account['name'], 'records': len(cache['transactions']), 'scanned_through': scanned.date().isoformat()}
+            message = ' · '.join(f'{item["name"]}: {item["records"]:,} cached, reached {item["scanned_through"]}' for item in progress.values())
+            status.update(message=message, updated_at=api.utc_string(now()))
+            atomic_json(STATE / 'sync-status.json', status)
+        last_checkpoint = time.monotonic()
+        dirty = False
+
     try:
         for lower_bound, upper_bound in windows:
-            for lower, upper, records in api.transactions(token, account['id'], lower_bound, upper_bound):
-                # Only old rows in this fully covered interval can disappear or reverse.
-                existing = cache['transactions']
-                for _, entry_id in old_index[bisect_right(old_dates, lower):bisect_left(old_dates, upper)]:
-                    if entry_id not in records:
-                        existing.pop(entry_id, None)
-                existing.update(records)
-                cache['ranges'] = merge_ranges(cache['ranges'], lower, upper)
-                atomic_json(STATE / path, cache)
-                with progress_lock:
-                    progress = status.setdefault('account_progress', {})
-                    progress[account['id']] = {'name': account['name'], 'records': len(existing), 'scanned_through': lower.date().isoformat()}
-                    message = ' · '.join(f'{item["name"]}: {item["records"]:,} cached, reached {item["scanned_through"]}' for item in progress.values())
-                    status.update(message=message, updated_at=api.utc_string(now()))
-                    atomic_json(STATE / 'sync-status.json', status)
+            try:
+                for lower, upper, records in api.transactions(token, account['id'], lower_bound, upper_bound):
+                    # Only old rows in this fully covered interval can disappear or reverse.
+                    existing = cache['transactions']
+                    for _, entry_id in old_index[bisect_right(old_dates, lower):bisect_left(old_dates, upper)]:
+                        if entry_id not in records:
+                            existing.pop(entry_id, None)
+                    existing.update(records)
+                    cache['ranges'] = merge_ranges(cache['ranges'], lower, upper)
+                    scanned = lower
+                    dirty = True
+                    if time.monotonic() - last_checkpoint >= 5:
+                        checkpoint()
+            finally:
+                # Preserve completed pages promptly when Monzo stops granting old history.
+                checkpoint()
     except api.MonzoError as error:
         # If the recent interval is complete, the older-history authorisation boundary is safe to publish.
         if error.status != 403 or not cache['ranges'] or api.timestamp(cache['ranges'][-1][1]) < end - dt.timedelta(seconds=1):

@@ -73,7 +73,7 @@ def normalise_entries(account, cache, overrides, as_of):
         counterparty = entry.get('counterparty') or {}
         rows.append({
             'id': 'Monzo:' + account['id'] + ':' + entry['id'], 'source_id': entry['id'],
-            'bank_id': account['id'], 'date': date, 'created': created.isoformat(),
+            'bank_id': account['id'], 'date': date, 'created': created.astimezone(dt.timezone.utc).isoformat(timespec='microseconds'),
             'amount': entry['amount'] / 100, '_cents': entry['amount'], '_root': root,
             'description': label, 'reference': str(entry.get('notes') or '')[:200],
             'source': 'Monzo', 'category': category, 'monzo_category': raw,
@@ -86,7 +86,7 @@ def normalise_entries(account, cache, overrides, as_of):
 
 
 def identify_transfers(rows):
-    """Only pair opposite legs when Monzo supplies an explicit shared transfer reference."""
+    """Pair same-day opposite legs with a shared reference or unique reciprocal account IDs."""
     candidates = defaultdict(list)
     for row in rows:
         if row['transfer_id']:
@@ -158,9 +158,17 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         effective_starts.append(earliest if zero_before[account['id']] else coverage_time(account))
         all_rows.extend(rows)
     common_since = max(effective_starts)
-    common_start = common_since.astimezone(LONDON).date().isoformat()
+    local_start = common_since.astimezone(LONDON)
+    common_day = local_start.date()
+    # Date-based combined statements begin with a complete local day. Keep the
+    # incomplete first day in the individual account statements.
+    if local_start.time() != dt.time() and common_day.isoformat() < as_of:
+        common_day += dt.timedelta(days=1)
+    common_start = common_day.isoformat()
     if common_since > earliest:
         warnings.append('Combined history starts when all selected accounts have imported coverage; individual statements retain their earlier history.')
+    if common_day != local_start.date():
+        warnings.append('Combined history begins on the first fully covered day; individual statements include the earlier partial day.')
     all_months = list(months_between(common_start, as_of))
     identify_transfers(all_rows)
     per_bank = defaultdict(list)

@@ -47,6 +47,28 @@ class MonzoActuals(unittest.TestCase):
             self.assertEqual(len(index['accounts']), 2)
             self.assertEqual(index['provider'], 'monzo')
 
+    def test_combined_history_excludes_partial_first_day(self):
+        before = {**tx('before', -1000, 'groceries'), 'created': '2025-01-10T09:30:00Z'}
+        after = {**tx('after', -2000, 'groceries'), 'created': '2025-01-10T13:30:00Z'}
+        following = {**tx('following', -500, 'groceries'), 'created': '2025-01-11T11:00:00Z'}
+        joint = account('acc_joint', 'Joint', 8000, after)
+        joint['cache'].update(coverage_start='2025-01-10', coverage_since='2025-01-10T12:00:00Z')
+        personal = account('acc_personal', 'Personal', 9000, before, following)
+        snapshot, ledger = actuals.build([joint, personal], '2025-01-20', '2025-01-20T12:00:00Z')
+        self.assertEqual(snapshot['monzo_history_from'], '2025-01-11')
+        self.assertEqual(snapshot['cash_history']['2025-01']['opening'], 175)
+        self.assertEqual(len(ledger['accounts'][0]['rows']['2025-01']), 1)
+        self.assertEqual(len(ledger['accounts'][1]['rows']['2025-01']), 2)
+
+    def test_ledger_order_is_chronological_when_clocks_go_back(self):
+        earlier = {**tx('earlier', -100), 'created': '2025-10-26T00:50:00Z'}
+        later = {**tx('later', -200), 'created': '2025-10-26T01:10:00Z'}
+        bank = account('acc_main', 'Main', 1000, later, earlier)
+        _, ledger = actuals.build([bank], '2025-10-27', '2025-10-27T12:00:00Z')
+        rows = ledger['accounts'][0]['rows']['2025-10']
+        self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
+        self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
+
     def test_category_override_and_pot_are_distinct(self):
         first = account('acc_a', 'Joint', 10000, tx('a', -2500, 'general', 'Council'), tx('b', -2000, 'pots', 'Savings'))
         snapshot, ledger = actuals.build([first], '2025-01-20', '2025-01-20T12:00:00Z', {'Council': 'Council tax'})
@@ -75,7 +97,31 @@ class MonzoActuals(unittest.TestCase):
             return {'transactions': list(reversed(page))[:100]}
         with patch.object(api, 'request', side_effect=request):
             windows = list(api.transactions('synthetic', 'acc_a', start, end))
-        self.assertEqual(set(windows[0][2]), {row['id'] for row in records})
+        self.assertEqual({id for _, _, page in windows for id in page}, {row['id'] for row in records})
+        coverage = []
+        for lower, upper, _ in windows:
+            coverage = merge_ranges(coverage, lower, upper)
+        self.assertEqual(coverage, [[api.utc_string(start), api.utc_string(end)]])
+
+    def test_pagination_yields_completed_split_before_authorisation_expires(self):
+        start = dt.datetime(2025, 1, 1, tzinfo=dt.timezone.utc)
+        end = start + dt.timedelta(days=2)
+        records = [{'id': f'tx_{i}', 'created': api.utc_string(start + dt.timedelta(hours=25, minutes=i))} for i in range(99)]
+        def request(path, token, query):
+            lower, upper = api.timestamp(query['since']), api.timestamp(query['before'])
+            if lower == start and upper == end:
+                return {'transactions': records + [{'id': 'older', 'created': api.utc_string(start)}]}
+            if lower < start + dt.timedelta(hours=12):
+                raise api.MonzoError(403)
+            return {'transactions': records}
+        with patch.object(api, 'request', side_effect=request):
+            windows = api.transactions('synthetic', 'acc_a', start, end)
+            lower, upper, result = next(windows)
+            self.assertEqual(upper, end)
+            self.assertGreater(lower, start)
+            self.assertEqual(len(result), 99)
+            with self.assertRaises(api.MonzoError):
+                next(windows)
 
     def test_coverage_ranges_merge_without_erasing_gaps(self):
         start = api.timestamp('2025-01-01T00:00:00Z')
@@ -84,6 +130,32 @@ class MonzoActuals(unittest.TestCase):
         merged = merge_ranges(merge_ranges([], start, mid), mid, last)
         self.assertEqual(merged, [[api.utc_string(start), api.utc_string(last)]])
         self.assertEqual(len(merge_ranges(merged, last + dt.timedelta(days=1), last + dt.timedelta(days=2))), 2)
+
+    def test_worker_preserves_completed_older_pages_on_authorisation_boundary(self):
+        import time
+        import monzo_refresh as worker
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            end = worker.now()
+            prior_start = end - dt.timedelta(days=89)
+            extended_start = prior_start - dt.timedelta(days=10)
+            settings = {'report_start': (end.date() - dt.timedelta(days=180)).isoformat()}
+            bank = {'id': 'acc_main', 'name': 'Main'}
+            file = state / worker.account_cache_path(bank['id'])
+            file.write_text(json.dumps({'transactions': {}, 'ranges': [[api.utc_string(prior_start), api.utc_string(end - dt.timedelta(days=1))]]}))
+            def windows(token, bank_id, lower, upper):
+                if lower > prior_start:
+                    yield lower, upper, {}
+                else:
+                    yield extended_start, upper, {}
+                    raise api.MonzoError(403)
+            with patch.object(worker, 'STATE', state), patch.object(api, 'transactions', side_effect=windows), patch.object(api, 'request', return_value={'balance': 0, 'currency': 'GBP'}):
+                result, warnings = worker.sync_account(bank, settings, 'synthetic', time.time(), {})
+            saved = json.loads(file.read_text())
+            self.assertEqual(saved['ranges'][-1][0], api.utc_string(extended_start))
+            self.assertEqual(saved['coverage_since'], api.utc_string(extended_start))
+            self.assertEqual(result['cache']['coverage_since'], saved['coverage_since'])
+            self.assertTrue(warnings)
 
     def test_worker_publishes_selected_accounts_and_deduplicates_rerun(self):
         import time
