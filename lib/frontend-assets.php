@@ -40,6 +40,7 @@ function cf_frontend_scripts(): array
         'ledger.js',
         'account-balances.js',
         'ledger-ui.js',
+        'reconcile.js',
         'analysis-view.js',
         'forecast-history.js',
         'checks.js',

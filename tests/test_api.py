@@ -180,6 +180,15 @@ class ModuleApi(unittest.TestCase):
         _, page=self.request('monzo-reconciliation',{'action':'list','status':'all'})
         self.assertEqual({row['id']:row['category'] for row in page['rows']},{'receipt':salary,'market':'gifts','market2':'groceries'})
         self.assertEqual(self.request('monzo-reconciliation',{'action':'save','revision':2,'changes':[{'id':'market','category':'general'}]})[0],409)
+        _, page=self.request('monzo-reconciliation',{'action':'list','status':'all','month':'2025-01','direction':'in','category':salary})
+        self.assertEqual(page['count'],1)
+        self.assertEqual(page['amount_in'],100)
+        self.assertNotIn('personal_care',page['categories'])
+        self.assertNotIn('finances',page['categories'])
+        self.assertEqual(self.request('monzo-reconciliation',{'action':'add_category','revision':3,'name':'Self care','root':'cogs'})[0],422)
+        _, page=self.request('monzo-reconciliation',{'action':'list','month':'2026-01','status':'all'})
+        self.assertEqual(page['count'],0)
+
 
     def test_monzo_settings_reports_opening_date_and_precise_coverage(self):
         state = self.work/'data'

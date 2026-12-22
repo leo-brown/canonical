@@ -509,3 +509,5 @@ if (!defined('CASHFLOW_ROOT')) {
 <footer class="workspace-footer"
   >Canonical · Private cashflow workspace · GBP · Recorded data and editable forecast assumptions</footer
 >
+
+<?php require __DIR__ . "/reconciliation.php"; ?>

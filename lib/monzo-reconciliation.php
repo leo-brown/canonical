@@ -7,9 +7,21 @@ function cf_reconciliation_state(): array
         'account_payees' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
 }
 
+function cf_reconciliation_base_catalog(): array
+{
+    static $catalog;
+    if ($catalog === null) $catalog = json_decode(file_get_contents(CASHFLOW_ROOT . '/integrations/monzo/category_catalog.json'), true, 512, JSON_THROW_ON_ERROR);
+    return $catalog;
+}
+
+function cf_reconciliation_category(string $category): string
+{
+    return cf_reconciliation_base_catalog()[$category]['alias_of'] ?? $category;
+}
+
 function cf_reconciliation_catalog(array $state): array
 {
-    $catalog = json_decode(file_get_contents(CASHFLOW_ROOT . '/integrations/monzo/category_catalog.json'), true, 512, JSON_THROW_ON_ERROR);
+    $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
     return $catalog;
@@ -24,11 +36,11 @@ function cf_reconciliation_index(): array
     return $index;
 }
 
-function cf_reconciliation_rows(array $index, string $bank = 'all'): Generator
+function cf_reconciliation_rows(array $index, string $bank = 'all', string $month_filter = ''): Generator
 {
     $accounts = array_filter($index['accounts'], fn($a) => $bank === 'all' || $a['id'] === $bank);
     $months = [];
-    foreach ($accounts as $account) foreach ($account['months'] as $month => $_) $months[$month] = true;
+    foreach ($accounts as $account) foreach ($account['months'] as $month => $_) if ($month_filter === '' || $month === $month_filter) $months[$month] = true;
     krsort($months);
     foreach (array_keys($months) as $month) {
         $rows = [];
@@ -53,14 +65,14 @@ function cf_reconciliation_contains(string $text, string $pattern): bool
 
 function cf_reconciliation_assignment(array $row, array $state): array
 {
-    $base = $row['base_category'] ?? $row['category'];
+    $base = cf_reconciliation_category($row['base_category'] ?? $row['category']);
     if (!empty($row['internal_transfer']) || $base === 'pots') return ['category' => $base, 'status' => 'automatic'];
     $decision = $state['transactions'][$row['id']] ?? null;
-    if ($decision !== null) return ['category' => $decision, 'status' => 'confirmed'];
+    if ($decision !== null) return ['category' => cf_reconciliation_category($decision), 'status' => 'confirmed'];
     $rule = $state['account_payees'][$row['reconciliation_account_payee'] ?? ''] ?? $state['payees'][$row['reconciliation_payee'] ?? ''] ?? null;
-    if ($rule !== null) return ['category' => $rule, 'status' => 'rule'];
+    if ($rule !== null) return ['category' => cf_reconciliation_category($rule), 'status' => 'rule'];
     foreach ($state['merchant_patterns'] as $pattern => $category) {
-        if (cf_reconciliation_contains($row['description'], $pattern)) return ['category' => $category, 'status' => 'rule'];
+        if (cf_reconciliation_contains($row['description'], $pattern)) return ['category' => cf_reconciliation_category($category), 'status' => 'rule'];
     }
     $suggestion = $base;
     $reason = 'Monzo category';
@@ -77,7 +89,7 @@ function cf_reconciliation_assignment(array $row, array $state): array
     }
     foreach ($state['suggestions'] as $pattern => $category) {
         if ($row['amount'] < 0 && cf_reconciliation_contains($row['description'], $pattern)) {
-            $suggestion = $category;
+            $suggestion = cf_reconciliation_category($category);
             $reason = 'Payee suggestion';
             break;
         }
@@ -94,36 +106,54 @@ function cf_reconciliation_list(array $input): array
     $status = $input['status'] ?? 'pending';
     $direction = $input['direction'] ?? 'all';
     $search = $input['search'] ?? '';
+    $month = $input['month'] ?? '';
+    $category_filter = $input['category'] ?? '';
     $offset = filter_var($input['offset'] ?? 0, FILTER_VALIDATE_INT);
     if (!is_string($bank) || ($bank !== 'all' && !in_array($bank, array_column($index['accounts'], 'id'), true)) ||
         !in_array($status, ['all', 'pending', 'reviewed', 'automatic'], true) || !in_array($direction, ['all','in','out'], true) ||
-        !is_string($search) || strlen($search) > 400 || $offset === false || $offset < 0 || $offset > 1000000) {
+        !is_string($search) || strlen($search) > 400 || !is_string($month) || ($month !== '' && !cf_date($month . '-01')) ||
+        !is_string($category_filter) || strlen($category_filter) > 100 || $offset === false || $offset < 0 || $offset > 1000000) {
         cf_json(['error' => 'Choose a valid reconciliation filter.'], 422);
     }
     $rows = [];
     $count = 0;
+    $amount_in = 0;
+    $amount_out = 0;
+    $projects = [];
+    $category_filter = cf_reconciliation_category($category_filter);
     $counts = ['pending' => 0, 'reviewed' => 0, 'automatic' => 0];
     $ready = isset($index['reconciliation_revision']);
-    if ($ready) foreach (cf_reconciliation_rows($index, $bank) as $row) {
-        if (($direction === 'in' && $row['amount'] <= 0) || ($direction === 'out' && $row['amount'] >= 0)) continue;
+    if ($ready) foreach (cf_reconciliation_rows($index, $bank, $month) as $row) {
         $assignment = cf_reconciliation_assignment($row, $state);
+        $effective = $assignment['status'] === 'pending' ? cf_reconciliation_category($row['base_category'] ?? $row['category']) : $assignment['category'];
+        if (!empty($catalog[$effective]['project'])) {
+            if (!isset($projects[$effective])) $projects[$effective] = ['label' => $catalog[$effective]['label'], 'in' => 0, 'out' => 0, 'count' => 0];
+            $projects[$effective][$row['amount'] > 0 ? 'in' : 'out'] += (int) round(abs($row['amount']) * 100);
+            $projects[$effective]['count']++;
+        }
+        if ($category_filter !== '' && $effective !== $category_filter) continue;
+        if (($direction === 'in' && $row['amount'] <= 0) || ($direction === 'out' && $row['amount'] >= 0)) continue;
         $group = in_array($assignment['status'], ['confirmed', 'rule'], true) ? 'reviewed' : $assignment['status'];
         if ($search !== '' && !cf_ledger_matches($row, trim($search)) && !cf_reconciliation_contains($catalog[$assignment['category']]['label'] ?? $assignment['category'], trim($search))) continue;
         $counts[$group]++;
         if ($status !== 'all' && $status !== $group) continue;
+        if ($row['amount'] > 0) $amount_in += (int) round($row['amount'] * 100);
+        else $amount_out += (int) round(-$row['amount'] * 100);
         if ($count >= $offset && count($rows) < 50) {
             $rows[] = ['id' => $row['id'], 'date' => $row['date'], 'bank_name' => $row['bank_name'], 'description' => $row['description'],
-                'reference' => $row['reference'] ?? '', 'amount' => $row['amount'], 'base_category' => $row['base_category'] ?? $row['category'],
+                'reference' => $row['reference'] ?? '', 'amount' => $row['amount'], 'base_category' => cf_reconciliation_category($row['base_category'] ?? $row['category']),
                 'category' => $assignment['category'], 'status' => $assignment['status'], 'reason' => $assignment['reason'] ?? ''];
         }
         $count++;
     }
+    foreach ($projects as &$project) { $project['in'] /= 100; $project['out'] /= 100; }
+    unset($project);
     $snapshot = cf_read('actuals.json', []);
     $worker = cf_read('monzo-reconciliation-status.json', []);
     return ['revision' => $state['revision'], 'applied_revision' => $snapshot['reconciliation_revision'] ?? null, 'ready' => $ready,
         'worker_status' => ($worker['revision'] ?? null) === $state['revision'] ? ($worker['status'] ?? '') : '',
         'accounts' => array_map(fn($a) => ['id' => $a['id'], 'name' => $a['name']], $index['accounts']),
-        'categories' => (object) $catalog, 'salary_sources' => (object) $state['salary_sources'], 'rows' => $rows, 'counts' => $counts, 'count' => $count, 'offset' => $offset];
+        'categories' => (object) $catalog, 'salary_sources' => (object) $state['salary_sources'], 'rows' => $rows, 'counts' => $counts, 'count' => $count, 'offset' => $offset, 'amount_in' => $amount_in / 100, 'amount_out' => $amount_out / 100, 'projects' => (object) $projects];
 }
 
 function cf_reconciliation_save(array $input): array
@@ -138,11 +168,13 @@ function cf_reconciliation_save(array $input): array
             $name = trim(is_string($input['name'] ?? null) ? $input['name'] : '');
             if ($name === '' || strlen($name) > 100) cf_json(['error' => 'Enter a name of up to 100 characters.'], 422);
             $key = substr(hash('sha256', strtolower($name)), 0, 20);
+            $label = $action === 'add_salary' ? 'Salary — ' . $name : $name;
+            foreach (cf_reconciliation_catalog($state) as $existing) if (strcasecmp(trim($existing['label']), $label) === 0) cf_json(['error' => 'This category already exists. Choose it from the category list.'], 422);
             if ($action === 'add_salary') $state['salary_sources'][$key] = $name;
             else {
                 $root = $input['root'] ?? '';
-                if (!in_array($root, ['sales','cogs','operating','people_tax','capex','financing','other'], true)) cf_json(['error' => 'Choose a category type.'], 422);
-                $state['categories']['custom_' . $key] = ['label' => $name, 'root' => $root];
+                if (!in_array($root, ['sales','cogs','operating','people_tax','capex','financing','other','project'], true)) cf_json(['error' => 'Choose a category type.'], 422);
+                $state['categories']['custom_' . $key] = ['label' => $name, 'root' => $root === 'project' ? 'other' : $root, 'project' => $root === 'project'];
             }
         } else {
             $changes = $input['changes'] ?? [];
@@ -176,7 +208,8 @@ function cf_reconciliation_save(array $input): array
                     continue;
                 }
                 $category = $change['category'] ?? null;
-                if (!is_string($category) || (!isset($catalog[$category]) && $category !== ($row['base_category'] ?? $row['category'])) ||
+                if (is_string($category)) $category = cf_reconciliation_category($category);
+                if (!is_string($category) || (!isset($catalog[$category]) && $category !== cf_reconciliation_category($row['base_category'] ?? $row['category'])) ||
                     (strpos($category, 'salary') === 0 && $row['amount'] <= 0)) cf_json(['error' => 'Choose a valid category. Salary requires a receipt.'], 422);
                 if (!empty($change['remember'])) {
                     $key = strpos($category, 'salary') === 0 ? $row['reconciliation_account_payee'] : $row['reconciliation_payee'];

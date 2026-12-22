@@ -4,10 +4,15 @@ import json
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
+RECONCILIATION_VERSION = 2
+
+
+def canonical_category(category):
+    return CATALOG.get(category, {}).get('alias_of', category)
 
 
 def categories(state):
-    result = dict(CATALOG)
+    result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}
                    for key, name in (state.get('salary_sources') or {}).items()})
@@ -15,7 +20,7 @@ def categories(state):
 
 
 def category_info(category, catalog):
-    return catalog.get(category, {'label': category.replace('_', ' ').capitalize(), 'root': 'operating'})
+    return catalog.get(canonical_category(category), {'label': category.replace('_', ' ').capitalize(), 'root': 'operating'})
 
 
 def payee_keys(row):
@@ -27,7 +32,7 @@ def payee_keys(row):
 
 
 def classify(row, state, catalog):
-    base = row.get('base_category', row['category'])
+    base = canonical_category(row.get('base_category', row['category']))
     row['base_category'] = base
     payee, account_payee = payee_keys(row)
     row['reconciliation_payee'] = payee
@@ -41,6 +46,10 @@ def classify(row, state, catalog):
     if not rule:
         rule = next((category for pattern, category in (state.get('merchant_patterns') or {}).items() if pattern.casefold() in row['description'].casefold()), None)
     decision = decisions.get(row['id'])
+    if rule:
+        rule = canonical_category(rule)
+    if decision:
+        decision = canonical_category(decision)
     category = decision or rule or base
     if category.startswith('salary:') and row['amount'] <= 0:
         category = base

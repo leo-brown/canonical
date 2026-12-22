@@ -69,6 +69,23 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_category_aliases_and_project_movements_preserve_cash(self):
+        bank = account('acc_main','Main',10000,tx('a',-1000,'personal_care','Care'),tx('b',-2000,'self_care','Care'),
+                       tx('c',-3000,'finances','Finance'),tx('d',-4000,'financing','Finance'),
+                       tx('e',5000,'general','Contribution'),tx('f',-6000,'wedding','Venue'))
+        before, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        contribution = next(r for r in ledger['accounts'][0]['rows']['2025-01'] if r['source_id']=='e')
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation={'transactions':{contribution['id']:'wedding'}})
+        self.assertEqual(snapshot['cash_history'],before['cash_history'])
+        labels = [n['label'] for n in snapshot['nodes'] if n['kind']=='group']
+        self.assertEqual(labels.count('Self care'),1)
+        self.assertEqual(labels.count('Financing movements'),1)
+        group = next(n for n in snapshot['nodes'] if n['id']=='monzo:category:wedding')
+        self.assertEqual(group['parent'],'other')
+        lines = [n for n in snapshot['nodes'] if n.get('parent')==group['id']]
+        self.assertEqual(sum(n['history']['2025-01'] for n in lines),-10)
+        self.assertTrue(all(n['suggestion']['frequency']=='excluded' for n in lines))
+
     def test_reconciliation_payee_rule_and_individual_salary_keep_cash_unchanged(self):
         from integrations.monzo.reconciliation import payee_keys
         bank = account('acc_personal', 'Personal', 10000,

@@ -709,6 +709,7 @@ const renderPanel = CanonicalViewRendering.panels({
   strategy: () => strategyView.render(),
   forecast: () => forecastTable.render(),
   ledger: () => ledgerView.render(),
+  reconcile: () => reconciliationView?.render(actuals),
   recurring: () => renderRecurring(),
   models: () => renderModels(),
   director: () => directorPayView.render(),
@@ -745,6 +746,7 @@ function updateModellingNavigation() {
 function switchTab(tab, bringIntoView = false) {
   const target = document.querySelector('[data-tab="' + tab + '"]');
   if (target?.dataset.module && !providerModules[target.dataset.module]?.active) tab = 'analysis';
+  if (tab === 'reconcile' && !providerModules.monzo?.enabled) tab = 'analysis';
   if (!$('forecast-panel').hidden)
     forecastPosition = {
       left: $('forecast-scroll').scrollLeft,
@@ -764,6 +766,7 @@ function switchTab(tab, bringIntoView = false) {
     'strategy',
     'forecast',
     'ledger',
+    'reconcile',
     'bills',
     'recurring',
     'models',
@@ -904,6 +907,7 @@ $('more-review').onclick = () => {
   rememberView();
 };
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => switchTab(b.dataset.tab, true);
+if ($('open-reconciliation')) $('open-reconciliation').onclick = () => { $('open-reconciliation').closest('details').open = false; switchTab('reconcile', true); };
 $('modelling-toggle').onclick = () => {
   modellingOpen = !modellingOpen;
   updateModellingNavigation();
@@ -1313,6 +1317,21 @@ const ledgerView = CanonicalLedgerUI.create({
   remember: rememberView,
   saved: savedView?.ledger || {},
 });
+const requestedView = new URLSearchParams(location.search);
+let reconciliationReload = false;
+const reconciliationView = globalThis.CanonicalReconciliationView?.create({
+  initialFilters: Object.fromEntries(['month','category','direction','status'].map(key => [key,requestedView.get(key)])),
+  async onApplied(revision) {
+    if (!actuals || actuals.provider !== 'monzo' || reconciliationReload || revision <= (actuals.reconciliation_revision ?? -1)) return;
+    reconciliationReload = true;
+    try {
+      actuals = await api('actuals');
+      if (plexusData?.synced_at) actuals.plexus = plexusData;
+      render();
+    } catch (error) { $('reconcile-save-status').textContent = 'Changes saved. Reload the dashboard to view the updated Cashflow.'; }
+    finally { reconciliationReload = false; }
+  },
+});
 const forecastHistoryView = globalThis.CanonicalForecastHistoryUI?.create({
   getState: () => ({
     actuals,
@@ -1385,6 +1404,7 @@ if (!checksView && $('run-checks'))
       'strategy',
       'forecast',
       'ledger',
+      'reconcile',
       'bills',
       'recurring',
       'models',
@@ -1395,6 +1415,8 @@ if (!checksView && $('run-checks'))
     ].includes(savedView?.tab)
       ? savedView.tab
       : 'analysis';
+    if (requestedView.get('view') === 'reconcile' && providerModules.monzo?.enabled) activeTab = 'reconcile';
+    if (activeTab === 'reconcile' && !providerModules.monzo?.enabled) activeTab = 'analysis';
     render();
     switchTab(activeTab);
     if (savedView?.scroll) {
@@ -1405,7 +1427,7 @@ if (!checksView && $('run-checks'))
       );
       $('forecast-scroll').scrollTop = Number(savedView.scroll.top) || 0;
     }
-    if (Number.isFinite(savedView?.pageY)) requestAnimationFrame(() => window.scrollTo(0, savedView.pageY));
+    if (!requestedView.get('view') && Number.isFinite(savedView?.pageY)) requestAnimationFrame(() => window.scrollTo(0, savedView.pageY));
     rememberView();
     $('save-status').textContent = '';
     checkSync();

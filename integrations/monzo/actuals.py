@@ -10,7 +10,7 @@ from ledger import account_cash_history
 from .api import timestamp
 
 LONDON = ZoneInfo('Europe/London')
-from .reconciliation import CATALOG, categories, category_info, classify
+from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, classify
 
 CATEGORY_ROOT = {key: value['root'] for key, value in CATALOG.items()}
 
@@ -35,6 +35,7 @@ def transaction_fields(entry, overrides):
                 break
         if entry['amount'] > 0 and not merchant and category == 'general':
             category = 'income'
+    category = canonical_category(category)
     root = CATEGORY_ROOT.get(category, 'operating')
     return label[:250], raw, category, root
 
@@ -252,13 +253,13 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         'nodes': list(nodes.values()) + list(lines.values()),
         'loans': [], 'feeds': [{'name': 'Monzo transactions', 'status': 'Complete', 'complete': imported_at}],
         'warnings': list(dict.fromkeys(warnings)), 'control_difference': 0,
-        'reconciliation_revision': reconciliation.get('revision', 0),
+        'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION,
         'basis': 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
         'history_basis': 'Reconstructed from the latest available Monzo account balances and imported transactions.',
         'recurring_sales': {'complete': True, 'templates': [], 'invoices': []},
         'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
         'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,
     }
-    ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts, 'reconciliation_revision': reconciliation.get('revision', 0)}
+    ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts, 'reconciliation_revision': reconciliation.get('revision', 0), 'reconciliation_version': RECONCILIATION_VERSION}
     snapshot['account_cash_history'] = account_cash_history(ledger, common_start)
     return snapshot, ledger

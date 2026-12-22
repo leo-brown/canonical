@@ -28,7 +28,7 @@ if (!defined('CASHFLOW_ROOT')) {
         ><span>Ledger</span></button
       >
 <?php if (cf_modules()['monzo']['enabled'] ?? false): ?>
-<a class="reconciliation-nav-link" href="<?php echo htmlspecialchars(cf_base_path() . '/reconcile.php', ENT_QUOTES, 'UTF-8'); ?>"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h10M3 10h7m-7 5h5m4-3 2 2 4-5" /></svg><span>Reconciliation</span></a>
+<button type="button" data-tab="reconcile"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h10M3 10h7m-7 5h5m4-3 2 2 4-5" /></svg><span>Reconciliation</span></button>
 <?php endif; ?>
 <button data-tab="loans"
         ><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">

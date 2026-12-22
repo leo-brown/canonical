@@ -12,7 +12,7 @@
   "childcare": {"label":"Childcare","root":"cogs"},
   "education": {"label":"Education","root":"cogs"},
   "entertainment": {"label":"Entertainment","root":"cogs"},
-  "personal_care": {"label":"Self care","root":"cogs"},
+  "personal_care": {"label":"Self care","root":"cogs","alias_of":"self_care"},
   "self_care": {"label":"Self care","root":"cogs"},
   "health": {"label":"Health and medical","root":"cogs"},
   "transport": {"label":"Transport","root":"cogs"},
@@ -28,11 +28,16 @@
   "general": {"label":"Uncategorised","root":"operating"},
   "tax": {"label":"Tax","root":"people_tax"},
   "mortgages": {"label":"Mortgages","root":"financing"},
-  "finances": {"label":"Financing","root":"financing"},
-  "financing": {"label":"Financing","root":"financing"},
+  "finances": {"label":"Financing","root":"financing","alias_of":"financing"},
+  "financing": {"label":"Financing movements","root":"financing"},
   "building_works": {"label":"Building works","root":"capex"},
   "home_improvement": {"label":"Home improvement","root":"capex"},
   "transfers": {"label":"Transfers","root":"other"},
   "pots": {"label":"Pot transfers","root":"other"},
-  "cash": {"label":"Cash movements","root":"other"}
+  "cash": {"label":"Cash movements","root":"other"},
+  "wedding": {"label":"Wedding","root":"other","project":true},
+  "inheritance": {"label":"Inheritance","root":"other"},
+  "gifts_received": {"label":"Gifts received","root":"other"},
+  "reimbursements": {"label":"Reimbursements","root":"other"},
+  "expenses": {"label":"Expenses","root":"operating"}
 }

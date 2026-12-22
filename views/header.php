@@ -31,7 +31,7 @@ if (!defined('CASHFLOW_ROOT')) {
         ><button type="button" id="open-forecast-history" aria-haspopup="dialog">Changes &amp; history</button
         ><button type="button" id="open-projection-exceptions" aria-haspopup="dialog"
           >Exceptions <span id="projection-exception-count"></span></button
-        ><a class="button" href="<?php echo htmlspecialchars(cf_base_path() . '/settings.php', ENT_QUOTES, 'UTF-8'); ?>">Settings</a><button id="export-rules">Export rules</button></div
+        ><?php if (cf_modules()['monzo']['enabled'] ?? false): ?><button type="button" id="open-reconciliation">Reconciliation</button><?php endif; ?><a class="button" href="<?php echo htmlspecialchars(cf_base_path() . '/settings.php', ENT_QUOTES, 'UTF-8'); ?>">Settings</a><button id="export-rules">Export rules</button></div
       ></details
     ></div
   ></header

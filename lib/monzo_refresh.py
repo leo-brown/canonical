@@ -186,7 +186,7 @@ def apply_saved_reconciliation():
     """Reclassify the published statement, using its exact rows and bank balances."""
     snapshot = read('actuals.json', {})
     state = reconciliation_state()
-    if snapshot.get('provider') != 'monzo' or snapshot.get('reconciliation_revision') == state.get('revision', 0):
+    if snapshot.get('provider') != 'monzo' or (snapshot.get('reconciliation_revision') == state.get('revision', 0) and snapshot.get('reconciliation_version') == actuals.RECONCILIATION_VERSION):
         return
     with (STATE / 'worker.lock').open('a') as lock:
         try:
@@ -196,7 +196,7 @@ def apply_saved_reconciliation():
         snapshot = read('actuals.json', {})
         state = reconciliation_state()
         revision = state.get('revision', 0)
-        if snapshot.get('provider') != 'monzo' or snapshot.get('reconciliation_revision') == revision:
+        if snapshot.get('provider') != 'monzo' or (snapshot.get('reconciliation_revision') == revision and snapshot.get('reconciliation_version') == actuals.RECONCILIATION_VERSION):
             return
         try:
             index = read('ledger-index.json', {})

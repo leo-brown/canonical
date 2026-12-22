@@ -2,7 +2,7 @@
 .reconcile-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:22px; }
 .reconcile-heading h1 { margin:0 0 6px; }
 .reconcile-heading p { margin:0; color:var(--muted); max-width:650px; }
-.reconcile-filters { display:grid; grid-template-columns: minmax(160px,1fr) minmax(130px,.8fr) minmax(130px,.8fr) minmax(190px,1.5fr) auto; gap:12px; align-items:end; border:1px solid var(--line); border-radius:10px; padding:16px; background:#fff; }
+.reconcile-filters { display:grid; grid-template-columns: repeat(3,minmax(145px,1fr)) minmax(135px,1fr) minmax(160px,1fr); gap:12px; align-items:end; border:1px solid var(--line); border-radius:10px; padding:16px; background:#fff; }
 .reconcile-filters label, .reconcile-category label { font-size:12px; }
 .reconcile-filters input,.reconcile-filters select,.reconcile-category input,.reconcile-category select { margin-top:5px; min-height:40px; padding:8px 10px; }
 .reconcile-filters button { min-height:40px; }
@@ -38,3 +38,13 @@
 .reconcile-message.error { background:#fff0ed; color:#a64231; }
 @media(max-width:900px) { .reconcile-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } .reconcile-filters .reconcile-search { grid-column:1 / -1; } .reconcile-filters button { justify-self:start; } }
 @media(max-width:500px) { .reconcile-summary { gap:6px; } .reconcile-summary article { padding:10px; } .reconcile-summary article strong { font-size:19px; } .reconcile-filters { grid-template-columns:1fr; } }
+
+.reconcile-filters .reconcile-search { grid-column: span 3; }
+.reconcile-projects { margin:16px 0 22px; }
+.reconcile-projects h2 { font-size:18px; margin:0 0 10px; }
+#reconcile-project-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+.reconcile-project-card { display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; background:#fff; border:1px solid var(--line); border-radius:9px; padding:12px 16px; }
+.reconcile-project-card strong { font-size:15px; }
+.reconcile-project-card span { color:var(--muted); font-size:12px; }
+.reconcile-project-card b { font-size:15px; margin-top:4px; }
+@media(max-width:900px) { .reconcile-filters .reconcile-search { grid-column:1/-1; } }
