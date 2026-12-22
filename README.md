@@ -42,7 +42,7 @@ Provider modules are disabled initially. Enable them in **Settings** and provide
 
 | Module | Configuration | Behaviour |
 | --- | --- | --- |
-| Monzo | Confidential OAuth client | Read-only transaction and available balance import for selected personal and joint GBP accounts. |
+| Monzo | Confidential OAuth client or approved temporary API Playground token | Read-only transaction and available balance import for selected personal and joint GBP accounts. |
 | Xero | Custom Connection client ID and secret | Imports accounting data using request budgets, retained checkpoints and rate-limit pauses. Scheduled refreshes run only while the module is active. |
 | Plexus | HTTPS API URL, API key and account scope ID | Optional service/pipeline adapter. Fetches a compact pack only when explicitly requested. |
 
@@ -52,7 +52,7 @@ The application currently uses GBP and UK-oriented tax/calendar models. Business
 
 ## Bank accounts and transfers
 
-A workspace has one normalized transaction ledger with a stable bank-account ID on every entry. Each managed bank account has its own statement and running balance; the bank selector also offers a combined view.
+A workspace has one normalized transaction ledger with a stable bank-account ID on every entry. Each managed bank account has its own statement and running balance; the bank selector also offers a combined view. Search recorded transactions by payee, category or reference. Monzo Ledger can show all imported history independently of the forecast period.
 
 A bank transfer has paired outgoing/incoming entries linked to the same source transfer ID. Individual statements show their respective legs. The combined view excludes internal transfers from its transaction list, income and spending totals, so moving money between managed accounts does not change combined cash. Archived accounts retain their historical statements.
 

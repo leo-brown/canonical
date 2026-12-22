@@ -343,16 +343,16 @@
     cache.set(model, { key, actuals, plan, rows: result });
     return result;
   }
-  function statement(actuals, plan, model, data, { includeActual = false } = {}) {
-    const first = model.months[0] + '-01',
-      last = R.dayInMonth(model.months.at(-1), 31),
+  function statement(actuals, plan, model, data, { includeActual = false, allHistory = false } = {}) {
+    const first = allHistory ? data.from : model.months[0] + '-01',
+      last = allHistory ? actuals.as_of : R.dayInMonth(model.months.at(-1), 31),
       past = last <= actuals.as_of,
       history = (includeActual && first <= actuals.as_of) || past,
       all = data.bank === 'all',
       bank = data.accounts.find((a) => a.id === data.bank),
       main = primaryBank(actuals, data.accounts);
     const from = history ? (data.from || first) : first > actuals.as_of ? first : Timing.add(actuals.as_of, 1),
-      future = forecast(actuals, plan, model, data.accounts).filter(
+      future = allHistory ? [] : forecast(actuals, plan, model, data.accounts).filter(
         (r) =>
           (all || r.bank_id === data.bank) &&
           r.date >= from &&

@@ -146,6 +146,25 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(none['range_total'], 40)
         self.assertEqual(self.request('ledger', {**query, 'search': 'x' * 101})[0], 422)
 
+    def test_monzo_main_account_change_during_pending_import_uses_valid_snapshot(self):
+        config_file = self.work/'config.json'
+        config = json.loads(config_file.read_text())
+        config['modules']['monzo']['enabled'] = True
+        config['monzo'].update(account_ids=['acc_new'], primary_bank_id='acc_new')
+        config_file.write_text(json.dumps(config))
+        snapshot_file = self.work/'data/actuals.json'
+        snapshot = json.loads(snapshot_file.read_text())
+        snapshot.update(provider='monzo', cash_accounts=[{'id': 'acc_old', 'name': 'Old', 'current': True, 'balance': 100}])
+        snapshot_file.write_text(json.dumps(snapshot))
+        status, actuals = self.request('actuals')
+        self.assertEqual(status, 200, actuals)
+        self.assertNotIn('primary_bank_id', actuals)
+        snapshot['cash_accounts'].append({'id': 'acc_new', 'name': 'New', 'current': True, 'balance': 100})
+        snapshot_file.write_text(json.dumps(snapshot))
+        status, actuals = self.request('actuals')
+        self.assertEqual(status, 200, actuals)
+        self.assertEqual(actuals['primary_bank_id'], 'acc_new')
+
     def test_temporary_monzo_token_is_write_only_and_queues_import(self):
         _, public = self.request('settings')
         payload={'revision':public['revision'],'company_name':'Example workspace', 'modules':{'monzo':{'enabled':True}},

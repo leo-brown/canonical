@@ -80,6 +80,7 @@ if (!defined('CASHFLOW_ROOT')) {
         ></label
       ><label class="model-switch"
         ><input id="ledger-actuals" type="checkbox" />Include recorded transactions</label
+      ><label class="model-switch" id="ledger-history-control" hidden><input id="ledger-all-history" type="checkbox" />All imported history</label
       ><form id="ledger-search-form" class="ledger-search" hidden>
         <label>Search recorded transactions<input type="search" id="ledger-search" maxlength="100" placeholder="Payee, category or reference" /></label>
         <button type="submit">Search</button><button type="button" id="ledger-clear-search" hidden>Clear</button>

@@ -5,6 +5,7 @@
     create({ $, api, esc, money, precise, dateName, getState, remember, saved = {} }) {
       let bank = ['xero-v1', 'monzo-v1'].includes(saved.cashBasis) ? saved.bank || 'all' : 'all',
         includeActual = saved.includeActual === true,
+        allHistory = saved.allHistory === true,
         monzoDefaultPending = saved.cashBasis !== 'monzo-v1',
         limit = 200,
         key = '',
@@ -12,12 +13,12 @@
         data = null,
         token = 0,
         statement = null;
-      const preferences = () => ({ bank, includeActual, cashBasis: monzoDefaultPending ? 'xero-v1' : 'monzo-v1' });
+      const preferences = () => ({ bank, includeActual, allHistory, cashBasis: monzoDefaultPending ? 'xero-v1' : 'monzo-v1' });
       function draw() {
         const { actuals, plan, model } = getState();
         const monzo = actuals.provider === 'monzo';
         if (!data) return;
-        statement = CanonicalLedger.statement(actuals, plan, model, data, { includeActual });
+        statement = CanonicalLedger.statement(actuals, plan, model, data, { includeActual, allHistory });
         const current = data.accounts.find((a) => a.id === data.bank),
           all = data.bank === 'all',
           main = CanonicalLedger.primaryBank(actuals, data.accounts),
@@ -85,6 +86,7 @@
             : '') +
           (monzo ? 'All cash accounts matches the graph. Select an individual bank account to view its own transactions and balance. Forecast cash is assigned to the main account selected in Settings.' : 'All cash accounts matches the Analysis graph and Cashflow table. Individual bank selections show that account only. Future spending and expected Direct Debit settlements are assigned to the main cash account selected in Settings. Past planned bill dates stay visible; unpaid amounts use the projected cash date shown. Other forecast dates are estimates unless a bill or payment schedule gives a date. Within a day, money in is listed first because Xero does not supply bank timestamps.') +
           (monzo && data.from && data.from > model.months[0] + '-01' && statement.history ? ' Recorded history begins ' + dateName(data.from) + '.' : '') +
+          (allHistory ? ' Showing all currently imported history for this selection.' : '') +
           (data.filtered ? ' Search shows matching recorded transactions. Summary totals and balances reflect the full statement period.' : '') +
           (model.equityInfo
             ? ' The full equity receipt is included in bank cash; growth allocations are tracked separately.'
@@ -160,14 +162,18 @@
           monzoDefaultPending = false;
           if (bank !== 'all' && !s.actuals.cash_accounts.some(account => account.id === bank)) bank = 'all';
         }
+        const monzo = s.actuals.provider === 'monzo';
+        $('ledger-history-control').hidden = !monzo;
+        if (!monzo) allHistory = false;
+        $('ledger-all-history').checked = allHistory;
         const run = ++token,
-          first = s.model.months[0] + '-01',
-          to = CashflowRules.dayInMonth(s.model.months.at(-1), 31),
-          past = to <= s.actuals.as_of,
-          history = (includeActual && first <= s.actuals.as_of) || past,
-          coverage = s.actuals.provider === 'monzo'
+          coverage = monzo
             ? (bank === 'all' ? s.actuals.monzo_history_from : s.actuals.account_cash_history?.[bank]?.from)
-            : null;
+            : null,
+          first = allHistory ? (coverage || s.actuals.months[0] + '-01') : s.model.months[0] + '-01',
+          to = allHistory ? s.actuals.as_of : CashflowRules.dayInMonth(s.model.months.at(-1), 31),
+          past = to <= s.actuals.as_of,
+          history = (includeActual && first <= s.actuals.as_of) || past;
         $('ledger-search-form').hidden = !history;
         if (!history) {
           search = '';
@@ -250,6 +256,11 @@
       };
       $('ledger-actuals').onchange = () => {
         includeActual = $('ledger-actuals').checked;
+        limit = 200;
+        render();
+      };
+      $('ledger-all-history').onchange = () => {
+        allHistory = $('ledger-all-history').checked;
         limit = 200;
         render();
       };

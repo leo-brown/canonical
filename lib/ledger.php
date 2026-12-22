@@ -127,7 +127,7 @@ function cf_ledger_response(array $query, string $search = ''): array
             $observation = $o;
         }
     }
-    return [
+    $response = [
         'as_of' => $index['as_of'],
         'from' => $from,
         'xero_updated' => $index['xero_updated'],
@@ -149,10 +149,14 @@ function cf_ledger_response(array $query, string $search = ''): array
         'count' => $count,
         'offset' => $offset,
         'has_more' => $offset + count($rows) < $matches,
-        ...($search !== '' ? ['filtered' => true, 'match_count' => $matches] : []),
         'transactions' => $rows,
         'observation' => $observation,
     ];
+    if ($search !== '') {
+        $response['filtered'] = true;
+        $response['match_count'] = $matches;
+    }
+    return $response;
 }
 
 /** Search visible recorded transaction fields without changing statement totals. */

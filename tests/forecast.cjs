@@ -15,6 +15,11 @@ const ledgerData={bank:'all',accounts:[{id:'cash',name:'Cash',current:true,balan
 const filtered=L.statement(source,plan,f,ledgerData,{includeActual:true});
 assert.deepEqual(filtered.rows.map(row=>[row.id,row.balance]),[['payment',1000]]);
 assert.equal(filtered.projectedClosing,f.closing.at(-1));
+const completeHistory=L.statement(source,plan,f,{...ledgerData,from:'2018-05-06'},{allHistory:true});
+assert.equal(completeHistory.from,'2018-05-06');
+assert.equal(completeHistory.last,source.as_of);
+assert.equal(completeHistory.projectedClosing,1000);
+assert.deepEqual(completeHistory.rows.map(row=>row.id),['payment']);
 assert.equal(JSON.stringify({source,plan}),before);
 for(const test of Checks.regressions())test.run();
 console.log('PASS: generic income/expense forecast, dated ledger, immutable input and built-in financial regressions.');

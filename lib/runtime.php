@@ -38,7 +38,16 @@ function cf_runtime_actuals(array $data, ?array $profile = null): array
     $config = $profile ?? cf_runtime_config();
     $source = ($config['modules']['monzo']['enabled'] ?? false) ? 'monzo' : 'xero';
     $id = ($config[$source]['primary_bank_id'] ?? '') ?: ($profile['primary_bank_id'] ?? '');
-    if ($id !== '' && ($source !== 'monzo' || ($data['provider'] ?? '') === 'monzo')) {
+    if ($source === 'monzo' && ($data['provider'] ?? '') === 'monzo') {
+        // Account selection is applied to the snapshot after a successful sync. A
+        // newly chosen main account may be absent from the previous cached snapshot.
+        $available = array_column(array_filter($data['cash_accounts'] ?? [], fn($account) => !empty($account['current'])), 'id');
+        if ($id !== '' && in_array($id, $available, true)) {
+            $data['primary_bank_id'] = $id;
+        } elseif (isset($data['primary_bank_id']) && !in_array($data['primary_bank_id'], $available, true)) {
+            unset($data['primary_bank_id']);
+        }
+    } elseif ($source !== 'monzo' && $id !== '') {
         $data['primary_bank_id'] = $id;
     }
     require_once __DIR__ . '/presets.php';
