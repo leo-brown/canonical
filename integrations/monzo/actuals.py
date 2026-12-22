@@ -10,19 +10,9 @@ from ledger import account_cash_history
 from .api import timestamp
 
 LONDON = ZoneInfo('Europe/London')
-CATEGORY_ROOT = {
-    'income': 'sales', 'salary': 'sales', 'mondo': 'sales',
-    'family': 'cogs', 'childcare': 'cogs', 'groceries': 'cogs', 'shopping': 'cogs',
-    'eating_out': 'cogs', 'entertainment': 'cogs', 'personal_care': 'cogs',
-    'self_care': 'cogs', 'transport': 'cogs', 'holidays': 'cogs', 'gifts': 'cogs',
-    'tax': 'people_tax', 'mortgages': 'financing', 'finances': 'financing',
-    'financing': 'financing', 'building_works': 'capex', 'home_improvement': 'capex',
-    'transfers': 'other', 'pots': 'other', 'cash': 'other',
-}
-CATEGORY_LABEL = {
-    'general': 'Uncategorised', 'mondo': 'Top-ups', 'pots': 'Pot transfers',
-    'finances': 'Financing', 'personal_care': 'Self care', 'self_care': 'Self care',
-}
+from .reconciliation import CATALOG, categories, category_info, classify
+
+CATEGORY_ROOT = {key: value['root'] for key, value in CATALOG.items()}
 
 
 def normalise_category(value):
@@ -128,11 +118,18 @@ def zero_before_opening(account, rows):
     return account['balance']['balance'] - sum(row['_cents'] for row in rows) == 0
 
 
-def build(accounts, as_of, imported_at, overrides=None, warnings=None):
+def build(accounts, as_of, imported_at, overrides=None, warnings=None, reconciliation=None):
+    rows = [row for account in accounts for row in normalise_entries(account, account['cache'], overrides or {}, str(as_of))]
+    identify_transfers(rows)
+    return assemble(accounts, rows, as_of, imported_at, warnings, reconciliation)
+
+
+def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliation=None):
     """Each selected account keeps its statement; combined cash uses overlapping coverage."""
     if not accounts:
         raise ValueError('Choose at least one Monzo account.')
-    overrides = overrides or {}
+    reconciliation = reconciliation or {}
+    catalog = categories(reconciliation)
     as_of = str(as_of)
     warnings = list(warnings or [])
     nodes = {key: {'id': key, 'parent': None, 'label': label, 'kind': 'group'} for key, label in ROOTS}
@@ -142,7 +139,10 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
     flows = defaultdict(int)
     inflows = defaultdict(int)
     outflows = defaultdict(int)
-    all_rows = []
+    account_rows = defaultdict(list)
+    for row in all_rows:
+        classify(row, reconciliation, catalog)
+        account_rows[row['bank_id']].append(row)
     bank_accounts = []
     ledger_accounts = []
     effective_starts = []
@@ -153,10 +153,8 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         if balance.get('currency', 'GBP') != 'GBP' or type(balance.get('balance')) is not int:
             raise ValueError('Monzo did not return a GBP account balance.')
         bank_accounts.append({'id': account['id'], 'name': account['name'], 'balance': balance['balance'] / 100, 'current': True})
-        rows = normalise_entries(account, account['cache'], overrides, as_of)
-        zero_before[account['id']] = zero_before_opening(account, rows)
+        zero_before[account['id']] = zero_before_opening(account, account_rows[account['id']])
         effective_starts.append(earliest if zero_before[account['id']] else coverage_time(account))
-        all_rows.extend(rows)
     common_since = max(effective_starts)
     local_start = common_since.astimezone(LONDON)
     common_day = local_start.date()
@@ -170,12 +168,11 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
     if common_day != local_start.date():
         warnings.append('Combined history begins on the first fully covered day; individual statements include the earlier partial day.')
     all_months = list(months_between(common_start, as_of))
-    identify_transfers(all_rows)
-    per_bank = defaultdict(list)
-    for row in all_rows:
-        per_bank[row['bank_id']].append(row)
-        if row['date'] < common_start or (common_since and timestamp(row['created']) < common_since):
-            continue
+    eligible = [row for row in all_rows if row['date'] >= common_start and timestamp(row['created']) >= common_since]
+    legacy_categories = defaultdict(set)
+    for row in eligible:
+        legacy_categories[(row['bank_id'], row['monzo_category'], row['description'].casefold())].add(row['_rule_category'])
+    for row in eligible:
         amount = row['_cents']
         month = row['date'][:7]
         flows[month] += amount
@@ -184,13 +181,21 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         if row['internal_transfer']:
             category = 'internal_transfers'
         root = row['_root']
-        group_id = 'monzo:category:' + category
+        salary_source = category.startswith('salary:')
+        group_category = 'salary' if salary_source else category
+        group_id = 'monzo:category:' + group_category
         nodes.setdefault(group_id, {
-            'id': group_id, 'parent': root, 'label': CATEGORY_LABEL.get(category, category.replace('_', ' ').capitalize()), 'kind': 'group',
+            'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
         })
-        line_id = 'monzo:item:' + ident(row['bank_id'], row['monzo_category'], row['description'].casefold())
+        legacy = (row['bank_id'], row['monzo_category'], row['description'].casefold())
+        primary = min(legacy_categories[legacy])
+        line_id = 'monzo:item:' + (ident(*legacy) if category == primary else ident(*legacy, category))
+        label = row['description']
+        if salary_source:
+            line_id = 'monzo:salary:' + ident(row['bank_id'], category)
+            label = category_info(category, catalog)['label'].replace('Salary — ', '', 1)
         lines.setdefault(line_id, {
-            'id': line_id, 'parent': group_id, 'label': row['description'], 'kind': 'line',
+            'id': line_id, 'parent': group_id, 'label': label, 'kind': 'line',
             'monzo_category': row['monzo_category'], 'category': category, 'bank_id': row['bank_id'],
         })
         histories[line_id][month] += amount
@@ -209,7 +214,7 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
     for account, bank in zip(accounts, bank_accounts):
         entries = defaultdict(list)
         amounts = defaultdict(int)
-        for row in per_bank[account['id']]:
+        for row in account_rows[account['id']]:
             month = row['date'][:7]
             amounts[month] += row['_cents']
             entries[month].append({key: value for key, value in row.items() if not key.startswith('_')})
@@ -241,13 +246,14 @@ def build(accounts, as_of, imported_at, overrides=None, warnings=None):
         'latest_full_month': latest, 'metrics': {'receipts': inflows[latest] / 100, 'payments': outflows[latest] / 100, 'net': (inflows[latest] - outflows[latest]) / 100},
         'nodes': list(nodes.values()) + list(lines.values()),
         'loans': [], 'feeds': [{'name': 'Monzo transactions', 'status': 'Complete', 'complete': imported_at}],
-        'warnings': warnings, 'control_difference': 0,
+        'warnings': list(dict.fromkeys(warnings)), 'control_difference': 0,
+        'reconciliation_revision': reconciliation.get('revision', 0),
         'basis': 'GBP movements in selected Monzo accounts. Identified paired bank transfers cancel in combined cash.',
         'history_basis': 'Reconstructed from the latest available Monzo account balances and imported transactions.',
         'recurring_sales': {'complete': True, 'templates': [], 'invoices': []},
         'bills': {'bills': [], 'supplier_terms': {}, 'outstanding': 0}, 'vat': {}, 'debt_history': {},
         'reconciliation': {'accounts': []}, 'monzo_history_from': common_start,
     }
-    ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts}
+    ledger = {'as_of': as_of, 'xero_updated': imported_at, 'provider': 'monzo', 'accounts': ledger_accounts, 'reconciliation_revision': reconciliation.get('revision', 0)}
     snapshot['account_cash_history'] = account_cash_history(ledger, common_start)
     return snapshot, ledger

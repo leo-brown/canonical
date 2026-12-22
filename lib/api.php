@@ -13,6 +13,7 @@ function cf_dispatch_api($csrf): void
         'monzo-disconnect',
         'monzo-playground',
         'monzo-playground-forget',
+        'monzo-reconciliation',
         'valuation',
         'strategy',
         'actuals',
@@ -168,6 +169,9 @@ function cf_api_post(string $api): void
             break;
         case 'strategy':
             cf_save_strategy();
+            break;
+        case 'monzo-reconciliation':
+            cf_reconciliation_api();
             break;
         case 'monzo-connect':
             cf_monzo_start();

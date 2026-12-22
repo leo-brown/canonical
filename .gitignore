@@ -40,3 +40,6 @@ coverage/
 **/monzo-accounts.json
 **/monzo-account-*.json
 **/monzo-playground.json
+
+**/monzo-reconciliation.json
+**/monzo-reconciliation-status.json

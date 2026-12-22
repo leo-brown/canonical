@@ -64,6 +64,8 @@ Both bank adapters support multiple GBP bank accounts. Forecast spending is allo
 
 The Monzo adapter discovers personal and joint GBP accounts after OAuth authorisation. Select one or more in Settings, choose the main cash account and optionally override Monzo categories by payee. Monzo permits full historical access shortly after authorisation and limits later requests to recent transactions. The importer retains previously fetched history by transaction ID. Settings also supports an approved temporary API Playground token for immediate imports. The dashboard anchors cash to the available balance of each account.
 
+Monzo workspaces can reconcile transactions from the **Reconciliation** page. Confirm a suggested category, choose a different category, or remember a payee for matching future transactions. Salary sources are private workspace settings; confirmed receipts contribute to employer-specific salary lines in Cashflow. Reconciliation uses the published local ledger and can update Cashflow without a bank connection.
+
 The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Account names and balances are imported data, never source defaults.
 
 ## Development

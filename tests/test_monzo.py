@@ -69,6 +69,50 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_reconciliation_payee_rule_and_individual_salary_keep_cash_unchanged(self):
+        from integrations.monzo.reconciliation import payee_keys
+        bank = account('acc_personal', 'Personal', 10000,
+                       tx('a', -2000, 'general', 'Example Market'), tx('b', -500, 'general', 'Example Market'),
+                       tx('c', 5000, 'general', 'Example Company'), tx('d', -400, 'pots', 'Savings'))
+        before, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        rows = {row['source_id']: row for row in ledger['accounts'][0]['rows']['2025-01']}
+        payee, _ = payee_keys(rows['a'])
+        state = {'revision': 2, 'salary_sources': {'example':'Example Company'}, 'payees': {payee:'groceries'},
+                 'transactions': {rows['b']['id']:'gifts', rows['c']['id']:'salary:example'}}
+        after, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        rows = {row['source_id']: row for row in ledger['accounts'][0]['rows']['2025-01']}
+        self.assertEqual(after['cash_history'], before['cash_history'])
+        self.assertEqual(after['account_cash_history'], before['account_cash_history'])
+        self.assertEqual(after['reconciliation_revision'], 2)
+        self.assertEqual(rows['a']['category'], 'groceries')
+        self.assertEqual(rows['a']['reconciliation_status'], 'rule')
+        self.assertEqual(rows['b']['category'], 'gifts')
+        self.assertEqual(rows['c']['category_label'], 'Salary — Example Company')
+        self.assertEqual(rows['d']['reconciliation_status'], 'automatic')
+        salary = next(node for node in after['nodes'] if node.get('category') == 'salary:example')
+        self.assertEqual(salary['parent'], 'monzo:category:salary')
+        self.assertEqual(salary['label'], 'Example Company')
+        self.assertEqual(next(node for node in after['nodes'] if node['id'] == salary['parent'])['parent'], 'sales')
+        self.assertEqual(len([node for node in after['nodes'] if node.get('label') == 'Example Market']), 2)
+
+    def test_saved_reconciliation_rebuilds_published_history_without_provider(self):
+        import monzo_refresh as worker
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            bank = account('acc_personal', 'Personal', 10000, tx('a', -2000, 'general', 'Example Market'))
+            snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+            (state/'actuals.json').write_text(json.dumps(snapshot))
+            publish_ledger(state,ledger)
+            (state/'monzo-reconciliation.json').write_text(json.dumps({'revision':1,'merchant_patterns':{'example market':'groceries'}}))
+            with patch.object(worker,'STATE',state), patch.object(api,'request',side_effect=AssertionError('Provider request during reconciliation')):
+                worker.apply_saved_reconciliation()
+            updated = json.loads((state/'actuals.json').read_text())
+            self.assertEqual(updated['cash_history'],snapshot['cash_history'])
+            self.assertEqual(updated['import_completed_at'],snapshot['import_completed_at'])
+            self.assertEqual(updated['reconciliation_revision'],1)
+            self.assertTrue(any(node.get('category')=='groceries' for node in updated['nodes']))
+            self.assertEqual(json.loads((state/'monzo-reconciliation-status.json').read_text())['status'],'complete')
+
     def test_category_override_and_pot_are_distinct(self):
         first = account('acc_a', 'Joint', 10000, tx('a', -2500, 'general', 'Council'), tx('b', -2000, 'pots', 'Savings'))
         snapshot, ledger = actuals.build([first], '2025-01-20', '2025-01-20T12:00:00Z', {'Council': 'Council tax'})

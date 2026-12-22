@@ -177,8 +177,64 @@ def choose_auth(settings, request=None):
     return None, {}
 
 
+
+def reconciliation_state():
+    return read('monzo-reconciliation.json', {'revision': 0})
+
+
+def apply_saved_reconciliation():
+    """Reclassify the published statement, using its exact rows and bank balances."""
+    snapshot = read('actuals.json', {})
+    state = reconciliation_state()
+    if snapshot.get('provider') != 'monzo' or snapshot.get('reconciliation_revision') == state.get('revision', 0):
+        return
+    with (STATE / 'worker.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        snapshot = read('actuals.json', {})
+        state = reconciliation_state()
+        revision = state.get('revision', 0)
+        if snapshot.get('provider') != 'monzo' or snapshot.get('reconciliation_revision') == revision:
+            return
+        try:
+            index = read('ledger-index.json', {})
+            if index.get('provider') != 'monzo' or index.get('xero_updated') != snapshot.get('import_completed_at'):
+                raise ValueError('The bank statement is not ready.')
+            discovered = {account['id']: account for account in read('monzo-accounts.json', [])}
+            generation = STATE / 'ledger-cache' / index['generation']
+            accounts = []
+            rows = []
+            for account in index['accounts']:
+                meta = discovered.get(account['id'], {})
+                accounts.append({**meta, 'id': account['id'], 'name': account['name'],
+                                 'balance': {'balance': round(account['balance'] * 100), 'currency': 'GBP'},
+                                 'cache': {'coverage_start': account['coverage_start'], 'coverage_since': account.get('coverage_since')}})
+                for month in account['months']:
+                    path = generation / (account['key'] + '--' + month + '.json')
+                    if not path.exists():
+                        continue
+                    for row in json.loads(path.read_text()):
+                        row['_cents'] = round(row['amount'] * 100)
+                        rows.append(row)
+            updated, statement = actuals.assemble(accounts, rows, snapshot['as_of'], snapshot['import_completed_at'], snapshot.get('warnings'), state)
+            if updated['cash_history'] != snapshot['cash_history'] or updated['cash'] != snapshot['cash']:
+                raise ValueError('Reclassification would change recorded balances.')
+            prior_accounts = {account['id']: account for account in index['accounts']}
+            for account in statement['accounts']:
+                if account['months'] != prior_accounts[account['id']]['months'] or account['balance'] != prior_accounts[account['id']]['balance']:
+                    raise ValueError('Reclassification would change individual bank balances.')
+            publish_ledger(STATE, statement)
+            atomic_json(STATE / 'actuals.json', updated)
+            atomic_json(STATE / 'monzo-reconciliation-status.json', {'revision': revision, 'status': 'complete'})
+        except Exception:
+            atomic_json(STATE / 'monzo-reconciliation-status.json', {'revision': revision, 'status': 'error', 'message': 'The prior forecast is retained. Reclassification will retry.'})
+
+
 def run():
     os.umask(0o007)
+    apply_saved_reconciliation()
     settings = config().get('monzo', {})
     tokens = read('monzo-tokens.json', {})
     request = read('refresh-request.json')
@@ -251,7 +307,7 @@ def run():
                     warnings.extend(messages)
             stamp = api.utc_string(now())
             as_of = now().astimezone(ZoneInfo('Europe/London')).date().isoformat()
-            snapshot, statement = actuals.build(accounts, as_of, stamp, settings.get('category_overrides'), warnings)
+            snapshot, statement = actuals.build(accounts, as_of, stamp, settings.get('category_overrides'), warnings, reconciliation_state())
             publish_ledger(STATE, statement)
             atomic_json(STATE / 'actuals.json', snapshot)
             status.update(status='complete', message='Monzo data updated.' + (' ' + ' '.join(warnings) if warnings else ''), completed_at=stamp, as_of=as_of, next_allowed=0)

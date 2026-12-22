@@ -1,0 +1,212 @@
+<?php
+declare(strict_types=1);
+
+function cf_reconciliation_state(): array
+{
+    return array_merge(['schema_version' => 1, 'revision' => 0, 'transactions' => [], 'payees' => [],
+        'account_payees' => [], 'salary_sources' => [], 'categories' => [], 'suggestions' => [], 'merchant_patterns' => []], cf_read('monzo-reconciliation.json', []));
+}
+
+function cf_reconciliation_catalog(array $state): array
+{
+    $catalog = json_decode(file_get_contents(CASHFLOW_ROOT . '/integrations/monzo/category_catalog.json'), true, 512, JSON_THROW_ON_ERROR);
+    foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
+    foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];
+    return $catalog;
+}
+
+function cf_reconciliation_index(): array
+{
+    if (!(cf_modules()['monzo']['enabled'] ?? false)) cf_json(['error' => 'Enable Monzo in Settings to reconcile transactions.'], 409);
+    $index = cf_read('ledger-index.json', []);
+    if (($index['provider'] ?? '') !== 'monzo') cf_json(['error' => 'Import Monzo transactions to begin reconciliation.'], 409);
+    if (!preg_match('/^ledger-[A-Za-z0-9_-]{1,80}$/D', $index['generation'] ?? '')) throw new RuntimeException('Ledger cache unavailable.');
+    return $index;
+}
+
+function cf_reconciliation_rows(array $index, string $bank = 'all'): Generator
+{
+    $accounts = array_filter($index['accounts'], fn($a) => $bank === 'all' || $a['id'] === $bank);
+    $months = [];
+    foreach ($accounts as $account) foreach ($account['months'] as $month => $_) $months[$month] = true;
+    krsort($months);
+    foreach (array_keys($months) as $month) {
+        $rows = [];
+        foreach ($accounts as $account) {
+            if (!preg_match('/^[a-f0-9]{24}$/D', $account['key']) || !cf_date($month . '-01')) throw new RuntimeException('Ledger cache unavailable.');
+            $path = CASHFLOW_STATE . '/ledger-cache/' . $index['generation'] . '/' . $account['key'] . '--' . $month . '.json';
+            if (!is_file($path)) continue;
+            foreach (json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR) as $row) {
+                $row['bank_name'] = $account['name'];
+                $rows[] = $row;
+            }
+        }
+        usort($rows, fn($a, $b) => strcmp($b['created'], $a['created']) ?: strcmp($b['id'], $a['id']));
+        foreach ($rows as $row) yield $row;
+    }
+}
+
+function cf_reconciliation_contains(string $text, string $pattern): bool
+{
+    return function_exists('mb_stripos') ? mb_stripos($text, $pattern, 0, 'UTF-8') !== false : stripos($text, $pattern) !== false;
+}
+
+function cf_reconciliation_assignment(array $row, array $state): array
+{
+    $base = $row['base_category'] ?? $row['category'];
+    if (!empty($row['internal_transfer']) || $base === 'pots') return ['category' => $base, 'status' => 'automatic'];
+    $decision = $state['transactions'][$row['id']] ?? null;
+    if ($decision !== null) return ['category' => $decision, 'status' => 'confirmed'];
+    $rule = $state['account_payees'][$row['reconciliation_account_payee'] ?? ''] ?? $state['payees'][$row['reconciliation_payee'] ?? ''] ?? null;
+    if ($rule !== null) return ['category' => $rule, 'status' => 'rule'];
+    if ($row['amount'] < 0) foreach ($state['merchant_patterns'] as $pattern => $category) {
+        if (cf_reconciliation_contains($row['description'], $pattern)) return ['category' => $category, 'status' => 'rule'];
+    }
+    $suggestion = $base;
+    $reason = 'Monzo category';
+    if ($row['amount'] > 0 && stripos($row['bank_name'], 'personal') !== false) {
+        foreach ($state['salary_sources'] as $key => $source) {
+            $text = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '', $row['description'] . ' ' . ($row['reference'] ?? '')));
+            $payer = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '', $source));
+            if ($payer !== '' && strpos($text, $payer) !== false) {
+                return ['category' => 'salary:' . $key, 'status' => 'pending', 'reason' => 'Possible salary from ' . $source];
+            }
+        }
+    }
+    foreach ($state['suggestions'] as $pattern => $category) {
+        if ($row['amount'] < 0 && cf_reconciliation_contains($row['description'], $pattern)) {
+            $suggestion = $category;
+            $reason = 'Payee suggestion';
+            break;
+        }
+    }
+    return ['category' => $suggestion, 'status' => 'pending', 'reason' => $reason];
+}
+
+function cf_reconciliation_list(array $input): array
+{
+    $state = cf_reconciliation_state();
+    $catalog = cf_reconciliation_catalog($state);
+    $index = cf_reconciliation_index();
+    $bank = $input['bank'] ?? 'all';
+    $status = $input['status'] ?? 'pending';
+    $direction = $input['direction'] ?? 'all';
+    $search = $input['search'] ?? '';
+    $offset = filter_var($input['offset'] ?? 0, FILTER_VALIDATE_INT);
+    if (!is_string($bank) || ($bank !== 'all' && !in_array($bank, array_column($index['accounts'], 'id'), true)) ||
+        !in_array($status, ['all', 'pending', 'reviewed', 'automatic'], true) || !in_array($direction, ['all','in','out'], true) ||
+        !is_string($search) || strlen($search) > 400 || $offset === false || $offset < 0 || $offset > 1000000) {
+        cf_json(['error' => 'Choose a valid reconciliation filter.'], 422);
+    }
+    $rows = [];
+    $count = 0;
+    $counts = ['pending' => 0, 'reviewed' => 0, 'automatic' => 0];
+    $ready = isset($index['reconciliation_revision']);
+    if ($ready) foreach (cf_reconciliation_rows($index, $bank) as $row) {
+        if (($direction === 'in' && $row['amount'] <= 0) || ($direction === 'out' && $row['amount'] >= 0)) continue;
+        $assignment = cf_reconciliation_assignment($row, $state);
+        $group = in_array($assignment['status'], ['confirmed', 'rule'], true) ? 'reviewed' : $assignment['status'];
+        if ($search !== '' && !cf_ledger_matches($row, trim($search)) && !cf_reconciliation_contains($catalog[$assignment['category']]['label'] ?? $assignment['category'], trim($search))) continue;
+        $counts[$group]++;
+        if ($status !== 'all' && $status !== $group) continue;
+        if ($count >= $offset && count($rows) < 50) {
+            $rows[] = ['id' => $row['id'], 'date' => $row['date'], 'bank_name' => $row['bank_name'], 'description' => $row['description'],
+                'reference' => $row['reference'] ?? '', 'amount' => $row['amount'], 'base_category' => $row['base_category'] ?? $row['category'],
+                'category' => $assignment['category'], 'status' => $assignment['status'], 'reason' => $assignment['reason'] ?? ''];
+        }
+        $count++;
+    }
+    $snapshot = cf_read('actuals.json', []);
+    $worker = cf_read('monzo-reconciliation-status.json', []);
+    return ['revision' => $state['revision'], 'applied_revision' => $snapshot['reconciliation_revision'] ?? null, 'ready' => $ready,
+        'worker_status' => ($worker['revision'] ?? null) === $state['revision'] ? ($worker['status'] ?? '') : '',
+        'accounts' => array_map(fn($a) => ['id' => $a['id'], 'name' => $a['name']], $index['accounts']),
+        'categories' => (object) $catalog, 'salary_sources' => (object) $state['salary_sources'], 'rows' => $rows, 'counts' => $counts, 'count' => $count, 'offset' => $offset];
+}
+
+function cf_reconciliation_save(array $input): array
+{
+    $lock = fopen(CASHFLOW_STATE . '/reconciliation.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('Storage unavailable.');
+    try {
+        $state = cf_reconciliation_state();
+        if (($input['revision'] ?? null) !== $state['revision']) cf_json(['error' => 'Reconciliation changed in another session. Reload the list and try again.'], 409);
+        $action = $input['action'];
+        if ($action === 'add_category' || $action === 'add_salary') {
+            $name = trim(is_string($input['name'] ?? null) ? $input['name'] : '');
+            if ($name === '' || strlen($name) > 100) cf_json(['error' => 'Enter a name of up to 100 characters.'], 422);
+            $key = substr(hash('sha256', strtolower($name)), 0, 20);
+            if ($action === 'add_salary') $state['salary_sources'][$key] = $name;
+            else {
+                $root = $input['root'] ?? '';
+                if (!in_array($root, ['sales','cogs','operating','people_tax','capex','financing','other'], true)) cf_json(['error' => 'Choose a category type.'], 422);
+                $state['categories']['custom_' . $key] = ['label' => $name, 'root' => $root];
+            }
+        } else {
+            $changes = $input['changes'] ?? [];
+            if (!is_array($changes) || !$changes || count($changes) > 50) cf_json(['error' => 'Choose up to 50 transactions to reconcile.'], 422);
+            $by_id = [];
+            foreach ($changes as $change) {
+                if (!is_array($change) || !is_string($change['id'] ?? null) || strlen($change['id']) > 250) cf_json(['error' => 'Invalid transaction selection.'], 422);
+                $by_id[$change['id']] = $change;
+            }
+            $index = cf_reconciliation_index();
+            if (!isset($index['reconciliation_revision'])) cf_json(['error' => 'The transaction list is being prepared. Try again shortly.'], 409);
+            $catalog = cf_reconciliation_catalog($state);
+            $matched = [];
+            foreach (cf_reconciliation_rows($index) as $row) {
+                if (!isset($by_id[$row['id']])) continue;
+                $change = $by_id[$row['id']];
+                $id = $row['id'];
+                $matched[$id] = true;
+                $assignment = cf_reconciliation_assignment($row, $state);
+                if ($assignment['status'] === 'automatic') cf_json(['error' => 'Paired account and pot transfers are already reconciled automatically.'], 422);
+                if (!empty($change['clear'])) {
+                    if ($assignment['status'] === 'confirmed') unset($state['transactions'][$id]);
+                    elseif ($assignment['status'] === 'rule') {
+                        if (isset($state['account_payees'][$row['reconciliation_account_payee']])) unset($state['account_payees'][$row['reconciliation_account_payee']]);
+                        elseif (isset($state['payees'][$row['reconciliation_payee']])) unset($state['payees'][$row['reconciliation_payee']]);
+                        else foreach ($state['merchant_patterns'] as $pattern => $category) {
+                            if (cf_reconciliation_contains($row['description'], $pattern)) { unset($state['merchant_patterns'][$pattern]); break; }
+                        }
+                    }
+                    continue;
+                }
+                $category = $change['category'] ?? null;
+                if (!is_string($category) || (!isset($catalog[$category]) && $category !== ($row['base_category'] ?? $row['category'])) ||
+                    (strpos($category, 'salary') === 0 && $row['amount'] <= 0)) cf_json(['error' => 'Choose a valid category. Salary requires a receipt.'], 422);
+                if (!empty($change['remember'])) {
+                    if (strpos($category, 'salary') === 0) $state['account_payees'][$row['reconciliation_account_payee']] = $category;
+                    else {
+                        unset($state['account_payees'][$row['reconciliation_account_payee']]);
+                        $state['payees'][$row['reconciliation_payee']] = $category;
+                    }
+                    unset($state['transactions'][$id]);
+                } else $state['transactions'][$id] = $category;
+            }
+            if (count($matched) !== count($by_id)) cf_json(['error' => 'A selected transaction is no longer in the published ledger. Reload the list.'], 409);
+        }
+        $state['revision']++;
+        cf_write('monzo-reconciliation.json', $state);
+        return ['revision' => $state['revision']];
+    } finally { fclose($lock); }
+}
+
+function cf_reconciliation_api(): void
+{
+    cf_reconciliation_index();
+    $raw = file_get_contents('php://input', false, null, 0, 65537);
+    $input = json_decode($raw, true);
+    if (!is_array($input) || strlen($raw) > 65536) cf_json(['error' => 'Invalid reconciliation request.'], 422);
+    $action = $input['action'] ?? 'list';
+    if ($action === 'list') cf_json(cf_reconciliation_list($input));
+    if ($action === 'status') {
+        $index = cf_reconciliation_index();
+        $state = cf_reconciliation_state();
+        $snapshot = cf_read('actuals.json', []);
+        $worker = cf_read('monzo-reconciliation-status.json', []);
+        cf_json(['revision' => $state['revision'], 'applied_revision' => $snapshot['reconciliation_revision'] ?? null, 'ready' => isset($index['reconciliation_revision']), 'worker_status' => ($worker['revision'] ?? null) === $state['revision'] ? ($worker['status'] ?? '') : '']);
+    }
+    if (in_array($action, ['save', 'add_category', 'add_salary'], true)) cf_json(cf_reconciliation_save($input));
+    cf_json(['error' => 'Invalid reconciliation action.'], 422);
+}

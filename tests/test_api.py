@@ -147,6 +147,40 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(none['range_total'], 40)
         self.assertEqual(self.request('ledger', {**query, 'search': 'x' * 101})[0], 422)
 
+    def test_reconciliation_suggests_salary_and_remembers_payee(self):
+        import hashlib
+        import ledger
+        config_file = self.work/'config.json'
+        config = json.loads(config_file.read_text())
+        config['modules']['monzo']['enabled'] = True
+        config_file.write_text(json.dumps(config))
+        rows = [
+            {'id':'receipt','date':'2025-01-02','created':'2025-01-02T08:00:00Z','amount':100,'description':'Example Company','category':'income','base_category':'income','reconciliation_payee':'pay','reconciliation_account_payee':'personal-pay'},
+            {'id':'market','date':'2025-01-03','created':'2025-01-03T08:00:00Z','amount':-20,'description':'Example Market','category':'general','base_category':'general','reconciliation_payee':'market','reconciliation_account_payee':'personal-market'},
+            {'id':'market2','date':'2025-01-04','created':'2025-01-04T08:00:00Z','amount':-30,'description':'Example Market','category':'general','base_category':'general','reconciliation_payee':'market','reconciliation_account_payee':'personal-market'},
+        ]
+        ledger.publish_ledger(self.work/'data', {'as_of':'2025-01-20','xero_updated':'2025-01-20T12:00:00Z','provider':'monzo','reconciliation_revision':0,
+              'accounts':[{'id':'acc_personal','name':'Monzo personal account','current':True,'balance':150,'opening':100,'key':hashlib.sha256(b'personal').hexdigest()[:24],
+                           'months':{'2025-01':{'count':3,'opening':100,'closing':150,'amount':50}},'rows':{'2025-01':rows}}]})
+        status, result=self.request('monzo-reconciliation',{'action':'add_salary','name':'Example Company','revision':0})
+        self.assertEqual(status,200,result)
+        status, page=self.request('monzo-reconciliation',{'action':'list','direction':'in'})
+        self.assertEqual(status,200,page)
+        salary=page['rows'][0]['category']
+        self.assertTrue(salary.startswith('salary:'))
+        self.assertEqual(page['rows'][0]['status'],'pending')
+        status, result=self.request('monzo-reconciliation',{'action':'save','revision':1,'changes':[{'id':'receipt','category':salary,'remember':True},{'id':'market','category':'groceries','remember':True}]})
+        self.assertEqual(status,200,result)
+        _, page=self.request('monzo-reconciliation',{'action':'list','status':'reviewed'})
+        self.assertEqual(page['count'],3)
+        self.assertEqual({row['id']:row['category'] for row in page['rows']},{'receipt':salary,'market':'groceries','market2':'groceries'})
+        self.assertEqual(self.request('monzo-reconciliation',{'action':'save','revision':2,'changes':[{'id':'market','category':salary}]})[0],422)
+        status, result=self.request('monzo-reconciliation',{'action':'save','revision':2,'changes':[{'id':'market','category':'gifts'}]})
+        self.assertEqual(status,200,result)
+        _, page=self.request('monzo-reconciliation',{'action':'list','status':'all'})
+        self.assertEqual({row['id']:row['category'] for row in page['rows']},{'receipt':salary,'market':'gifts','market2':'groceries'})
+        self.assertEqual(self.request('monzo-reconciliation',{'action':'save','revision':2,'changes':[{'id':'market','category':'general'}]})[0],409)
+
     def test_monzo_settings_reports_opening_date_and_precise_coverage(self):
         state = self.work/'data'
         accounts = [{'id': 'acc_complete', 'name': 'Complete', 'created': '2018-05-05T23:30:00Z'},

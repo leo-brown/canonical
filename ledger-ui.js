@@ -129,8 +129,8 @@
                     : (monzo ? 'Recorded in Monzo.' : 'Recorded in Xero.'));
               const source = r.invoice_id
                 ? `<a href="https://go.xero.com/${r.invoice_type === 'ACCREC' ? 'AccountsReceivable' : 'AccountsPayable'}/View.aspx?InvoiceID=${encodeURIComponent(r.invoice_id)}" target="_blank" rel="noopener">${esc(r.reference || 'Xero invoice')}</a>`
-                : esc(r.reference || (monzo && r.category ? r.category.replaceAll('_', ' ') : ''));
-              return `<tr class="${r.reconciliation ? 'ledger-reconciliation' : r.forecast ? 'ledger-forecast' : ''}" title="${esc(note + ' Amount ' + precise.format(r.amount))}"><td>${dateName(r.overdue_planned ? r.planned_date : r.date)}${r.overdue_planned ? `<small>Unpaid · projected ${dateName(r.date)}</small>` : r.planned_date && r.planned_date !== r.date ? `<small>Planned ${dateName(r.planned_date)}</small>` : ''}</td><th scope="row">${description}${source ? `<small>${source}</small>` : ''}${all && r.bank_name ? `<small>${esc(r.bank_name)}</small>` : ''}${r.reconciliation ? `<small>Difference to Xero ${(r.adjustment > 0 ? '+' : '') + precise.format(r.adjustment)} · comparison only.</small>` : ''}</th><td><span class="ledger-kind">${esc(r.kind)}</span></td><td class="ledger-in">${r.amount > 0 && !r.reconciliation ? money(r.amount) : '—'}</td><td class="negative">${r.amount < 0 && !r.reconciliation ? money(-r.amount) : '—'}</td><td class="${r.balance < 0 ? 'negative' : ''}"><strong>${money(r.balance)}</strong></td></tr>`;
+                : esc(r.reference || (monzo && !r.category_label && r.category ? r.category.replaceAll('_', ' ') : ''));
+              return `<tr class="${r.reconciliation ? 'ledger-reconciliation' : r.forecast ? 'ledger-forecast' : ''}" title="${esc(note + ' Amount ' + precise.format(r.amount))}"><td>${dateName(r.overdue_planned ? r.planned_date : r.date)}${r.overdue_planned ? `<small>Unpaid · projected ${dateName(r.date)}</small>` : r.planned_date && r.planned_date !== r.date ? `<small>Planned ${dateName(r.planned_date)}</small>` : ''}</td><th scope="row">${description}${source ? `<small>${source}</small>` : ''}${monzo && r.category_label ? `<small>${esc(r.category_label)}${r.reconciliation_status === 'pending' ? ' · To review' : r.reconciliation_status ? ' · Reconciled' : ''}</small>` : ''}${all && r.bank_name ? `<small>${esc(r.bank_name)}</small>` : ''}${r.reconciliation ? `<small>Difference to Xero ${(r.adjustment > 0 ? '+' : '') + precise.format(r.adjustment)} · comparison only.</small>` : ''}</th><td><span class="ledger-kind">${esc(r.kind)}</span></td><td class="ledger-in">${r.amount > 0 && !r.reconciliation ? money(r.amount) : '—'}</td><td class="negative">${r.amount < 0 && !r.reconciliation ? money(-r.amount) : '—'}</td><td class="${r.balance < 0 ? 'negative' : ''}"><strong>${money(r.balance)}</strong></td></tr>`;
             })
             .join('');
         $('ledger-table').innerHTML =
@@ -198,7 +198,7 @@
         const from = includeActual || past
           ? (coverage && coverage > first ? coverage : first)
           : first > s.actuals.as_of ? first : CanonicalCashTiming.add(s.actuals.as_of, 1);
-        const nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, search].join('|');
+        const nextKey = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, s.actuals.reconciliation_revision ?? '', search].join('|');
         try {
           if (nextKey !== key || !data || more) {
             $('ledger-status').textContent = 'Loading cached bank transactions…';
@@ -231,7 +231,7 @@
               };
             else data = response;
             bank = response.bank;
-            key = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, search].join('|');
+            key = [bank, from, to, s.actuals.import_completed_at || s.actuals.as_of, s.actuals.reconciliation_revision ?? '', search].join('|');
           }
           draw();
           remember();

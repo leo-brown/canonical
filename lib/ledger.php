@@ -162,7 +162,7 @@ function cf_ledger_response(array $query, string $search = ''): array
 /** Search visible recorded transaction fields without changing statement totals. */
 function cf_ledger_matches(array $row, string $search): bool
 {
-    $fields = ['date', 'description', 'reference', 'category', 'bank_name', 'source', 'note'];
+    $fields = ['date', 'description', 'reference', 'category', 'category_label', 'bank_name', 'source', 'note'];
     $text = implode(' ', array_map(fn($key) => (string) ($row[$key] ?? ''), $fields));
     $text .= ' ' . str_replace('_', ' ', (string) ($row['category'] ?? ''));
     return function_exists('mb_stripos') ? mb_stripos($text, $search, 0, 'UTF-8') !== false : stripos($text, $search) !== false;

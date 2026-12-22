@@ -16,7 +16,7 @@ if root in args.output.resolve().parents:
 # Fail before creating an archive when a partial checkout would omit a required
 # page, deployment guide or a browser dependency. Never ship a quietly broken bundle.
 required = {
-    'index.php', 'settings.php', 'README.md', 'lib/bootstrap.php',
+    'index.php', 'settings.php', 'reconcile.php', 'integrations/monzo/category_catalog.json', 'README.md', 'lib/bootstrap.php',
     'lib/frontend-assets.php', 'docs/DEPLOYMENT.md',
     'config/canonical.example.json', 'config/sales-model.example.json',
 }
@@ -27,9 +27,9 @@ if not missing:
 if missing:
     raise SystemExit('Required release source is missing: ' + ', '.join(missing))
 paths = []
-for pattern in ['*.js', '*.css', 'lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
+for pattern in ['*.js', '*.css', 'lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'integrations/monzo/category_catalog.json', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
     paths.extend(root.glob(pattern))
-paths.extend(root/name for name in ['index.php','settings.php','README.md'])
+paths.extend(root/name for name in ['index.php','settings.php','reconcile.php','README.md'])
 exclude = {'app.js','model.js','style.css'}
 manifest = {}
 with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
