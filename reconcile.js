@@ -31,25 +31,39 @@ function element(tag, text, className) {
   return node;
 }
 function categoryName(key) { return current.categories[key]?.label || key.replaceAll('_',' '); }
+function categoryOptions(categories) {
+  const spending = root.CanonicalHouseholdSpending;
+  const groups = [
+    {id:'income',label:'Income'}, ...spending.sections,
+    {id:'projects',label:'Projects'}, {id:'transfers',label:'Transfers and other movements'},
+  ];
+  const grouped = new Map(groups.map(group => [group.id, []]));
+  const sorted = Object.entries(categories).sort((a,b) => a[1].label.localeCompare(b[1].label));
+  for (const [key, value] of sorted) {
+    const group = value.project ? 'projects' : value.root === 'sales' ? 'income' : spending.sectionFor(value.root,key) || 'transfers';
+    grouped.get(group).push([key,value.label]);
+  }
+  function build(allowSalary) {
+    const fragment = document.createDocumentFragment();
+    for (const {id,label} of groups) {
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const [key,name] of grouped.get(id)) {
+        if (allowSalary || !key.startsWith('salary')) group.append(new Option(name,key));
+      }
+      if (group.children.length) fragment.append(group);
+    }
+    return fragment;
+  }
+  return {in:build(true),out:build(false)};
+}
+let options;
 function categorySelect(row) {
   const select = element('select');
   select.setAttribute('aria-label', `Category for ${row.description}`);
-  const categories = {...current.categories};
-  if (!categories[row.category]) categories[row.category] = {label:categoryName(row.category)};
-  const groups = [
-    ['Income', ['sales']], ['Household spending', ['cogs','operating']], ['Tax and financing', ['people_tax','financing','capex']], ['Projects', ['project']], ['Transfers and other', ['other']],
-  ];
-  const included = new Set();
-  for (const [label, roots] of groups) {
-    const group = document.createElement('optgroup'); group.label = label;
-    for (const [key, value] of Object.entries(categories).sort((a,b)=>a[1].label.localeCompare(b[1].label))) {
-      if (!roots.includes(value.project ? 'project' : value.root) || (key.startsWith('salary') && row.amount <= 0)) continue;
-      group.append(new Option(value.label,key)); included.add(key);
-    }
-    if (group.children.length) select.append(group);
-  }
-  if (!included.has(row.category)) select.append(new Option(categoryName(row.category),row.category));
+  select.append(options[row.amount > 0 ? 'in' : 'out'].cloneNode(true));
   select.value = row.category;
+  if (select.selectedIndex < 0) select.append(new Option(categoryName(row.category),row.category,true,true));
   return select;
 }
 function makeRow(row) {
@@ -84,8 +98,9 @@ function render(data) {
   const bank=$('reconcile-bank'), value=bank.value;
   bank.replaceChildren(new Option('All accounts','all'),...data.accounts.map(a=>new Option(a.name,a.id)));
   if([...bank.options].some(option=>option.value===value)) bank.value=value;
+  options=categoryOptions(data.categories);
   const filter=$('reconcile-filter-category');
-  filter.replaceChildren(new Option('All categories',''),...Object.entries(data.categories).sort((a,b)=>a[1].label.localeCompare(b[1].label)).map(([key,category])=>new Option(category.label,key)));
+  filter.replaceChildren(new Option('All categories',''),options.in.cloneNode(true));
   if([...filter.options].some(option=>option.value===desiredCategory)) filter.value=desiredCategory;
   const projectCards=$('reconcile-project-cards');projectCards.replaceChildren();
   for(const [key,project] of Object.entries(data.projects || {})) {
@@ -118,12 +133,16 @@ function updateApplied(data) {
   clearTimeout(pollTimer);
   if(data.applied_revision===data.revision && data.ready) {$('reconcile-save-status').textContent='Cashflow is up to date.';onApplied(data.applied_revision);return;}
   $('reconcile-save-status').textContent=data.worker_status==='error'?'Reclassification will retry. Saved decisions are retained.':'Saved changes will update Cashflow shortly.';
+  const run=generation;
   pollTimer=setTimeout(async()=>{
     try {
       const status=await request({action:'status'});
+      if(run!==generation)return;
       if(!current?.ready&&status.ready) {await load();return;}
       updateApplied(status);
-    } catch {pollTimer=setTimeout(()=>current&&updateApplied(current),5000);}
+    } catch {
+      if(run===generation)pollTimer=setTimeout(()=>current&&updateApplied(current),5000);
+    }
   },4000);
 }
 async function load() {

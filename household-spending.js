@@ -14,9 +14,17 @@
     { id: 'debt', label: 'Debt payments & taxes', chartLabel: 'Debt & taxes' },
     { id: 'major', label: 'Property works & major purchases', chartLabel: 'Property works' },
   ];
+  const categoryPrefix = 'monzo:category:';
+  const allowancePrefix = 'manual:household-budget:';
+  const shortMonthFormat = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
+  const monthFormat = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const cents = value => Math.round((value || 0) * 100);
   const sum = values => values.reduce((a, b) => a + b, 0);
   const byMonth = (source, month) => source[month] || 0;
+  const monthName = month => shortMonthFormat.format(new Date(month + '-01T00:00:00Z'));
+  const monthLabel = month => monthFormat.format(new Date(month + '-01T00:00:00Z'));
+  const lastDay = m => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+
   function sectionFor(root, category) {
     if (root === 'financing' || root === 'people_tax') return 'debt';
     if (root === 'capex') return 'major';
@@ -27,8 +35,7 @@
     if (['general', 'expenses'].includes(category)) return 'other';
     return root === 'operating' ? 'household' : 'daily';
   }
-  const monthName = month => new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(month + '-01T00:00:00Z'));
-  const lastDay = m => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+
   function ancestry(node, map) {
     let parent = node, topGroup = node;
     while (parent.parent && map.has(parent.parent)) {
@@ -37,111 +44,206 @@
     }
     return { root: parent.id, group: topGroup };
   }
-  function years(snapshot) {
-    return [...new Set((snapshot.months || []).map(m => m.slice(0, 4)))].sort();
-  }
+
   function coverage(snapshot, year) {
-    const months = (snapshot.months || []).filter(m => m.startsWith(year) && m <= snapshot.as_of.slice(0, 7));
-    const start = snapshot.monzo_history_from || months[0] + '-01';
-    const complete = months.filter(m => !(m === start.slice(0, 7) && start.slice(8, 10) !== '01') &&
-      !(m === snapshot.as_of.slice(0, 7) && Number(snapshot.as_of.slice(8, 10)) < lastDay(m)));
+    const asOf = snapshot.as_of.slice(0, 7);
+    const months = (snapshot.months || []).filter(m => m.startsWith(year) && m <= asOf);
+    const start = snapshot.monzo_history_from || (months[0] ? months[0] + '-01' : '');
+    const complete = months.filter(m => {
+      const partialFirst = m === start.slice(0, 7) && start.slice(8, 10) !== '01';
+      const partialLast = m === asOf && Number(snapshot.as_of.slice(8, 10)) < lastDay(m);
+      return !partialFirst && !partialLast;
+    });
     return { months, complete, partial: complete.length !== 12 };
   }
-  function summarize(snapshot, forecast, selectedYear) {
-    const available = years(snapshot), year = available.includes(String(selectedYear)) ? String(selectedYear) : available.at(-1);
+
+  function summarize(snapshot, forecast, selectedYear, selectedMonth = '') {
+    const available = [...new Set((snapshot.months || []).map(m => m.slice(0, 4)))].sort();
+    const year = available.includes(String(selectedYear)) ? String(selectedYear) : available.at(-1);
     const comparison = available.filter(y => y <= year).slice(-3);
-    const period = coverage(snapshot, year), map = new Map((snapshot.nodes || []).map(n => [n.id, n]));
+    const periods = Object.fromEntries(comparison.map(y => [y, coverage(snapshot, y)]));
+    const period = periods[year] || coverage(snapshot, year);
+    const month = period.months.includes(selectedMonth) ? selectedMonth : '';
+    const detailMonths = new Set(month ? [month] : period.months);
+    const comparisonMonths = new Set(comparison.flatMap(y => periods[y].months));
+    const completeMonths = new Set(period.complete);
+    const map = new Map((snapshot.nodes || []).map(n => [n.id, n]));
     const groups = new Map();
+
     function groupFor(node, source) {
       const { root, group } = ancestry(node, source);
-      // The existing household allowance IDs refer to actual category keys. Place
-      // their future spend beside that category even if the manual row is grouped separately.
-      const allowance = node.id.startsWith('manual:household-budget:') ? node.id.slice('manual:household-budget:'.length) : null;
-      const category = allowance && map.get('monzo:category:' + allowance);
-      const key = allowance ? 'monzo:category:' + allowance : group.id;
+      // Forecast allowances use actual category keys, even when their manual
+      // rows sit beneath a separate budget heading in the cashflow model.
+      const allowance = node.id.startsWith(allowancePrefix) ? node.id.slice(allowancePrefix.length) : null;
+      const key = allowance ? categoryPrefix + allowance : group.id;
+      if (groups.has(key)) return groups.get(key);
       const section = sectionFor(root, allowance || key.replace(/^monzo:category:/, ''));
       if (!section) return null;
+      const category = allowance && map.get(key);
       const label = category?.label || (allowance ? node.label.replace(/ — variable allowance$/, '') : group.label);
-      if (!groups.has(key)) groups.set(key, { id: key, label, section, monthly: {}, forecast: 0, payees: new Map() });
-      return groups.get(key);
+      const entry = { id: key, label, section, monthly: {}, forecast: 0, payees: new Map() };
+      groups.set(key, entry);
+      return entry;
     }
+
     for (const node of map.values()) {
       if (node.kind !== 'line') continue;
       const group = groupFor(node, map);
       if (!group) continue;
-      for (const [month, amount] of Object.entries(node.history || {})) {
+      for (const [m, amount] of Object.entries(node.history || {})) {
+        if (!comparisonMonths.has(m)) continue;
         const value = -cents(amount);
-        group.monthly[month] = (group.monthly[month] || 0) + value;
-        if (period.months.includes(month)) group.payees.set(node.label, (group.payees.get(node.label) || 0) + value);
+        group.monthly[m] = byMonth(group.monthly, m) + value;
+        if (detailMonths.has(m)) group.payees.set(node.label, (group.payees.get(node.label) || 0) + value);
       }
     }
-    if (forecast) for (const node of forecast.map.values()) {
-      if (node.kind !== 'line') continue;
-      const group = groupFor(node, forecast.map);
-      if (group) group.forecast += sum((forecast.values.get(node.id) || []).map(v => -cents(v)));
+    if (forecast) {
+      for (const node of forecast.map.values()) {
+        if (node.kind !== 'line') continue;
+        const group = groupFor(node, forecast.map);
+        if (group) group.forecast += sum((forecast.values.get(node.id) || []).map(v => -cents(v)));
+      }
     }
-    const totalsFor = (list, months) => sum(list.map(g => sum(months.map(m => byMonth(g.monthly, m)))));
-    const selectedGroups = [...groups.values()].map(group => ({ ...group,
-      yearly: Object.fromEntries(comparison.map(y => [y, totalsFor([group], coverage(snapshot, y).months)])),
-      average: period.complete.length ? totalsFor([group], period.complete) / period.complete.length : null,
+
+    const groupTotal = (group, months) => sum(months.map(m => byMonth(group.monthly, m)));
+    const selectedValue = group => month ? byMonth(group.monthly, month) : group.yearly[year];
+    const selectedGroups = [...groups.values()].map(group => ({
+      ...group,
+      yearly: Object.fromEntries(comparison.map(y => [y, groupTotal(group, periods[y].months)])),
+      average: period.complete.length ? groupTotal(group, period.complete) / period.complete.length : null,
+      selected: month ? byMonth(group.monthly, month) : groupTotal(group, period.months),
       payees: [...group.payees.entries()].filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])),
-    })).filter(g => Object.values(g.yearly).some(v => v !== 0) || g.forecast !== 0);
+    })).filter(g => Object.values(g.monthly).some(v => v !== 0) || g.forecast !== 0 || g.payees.length);
+
+    function aggregate(items) {
+      return {
+        yearly: Object.fromEntries(comparison.map(y => [y, sum(items.map(g => g.yearly[y]))])),
+        selected: sum(items.map(g => g.selected)),
+        average: period.complete.length ? sum(items.map(g => g.average)) : null,
+        forecast: sum(items.map(g => g.forecast)),
+      };
+    }
     const breakdown = sections.map(section => {
-      const items = selectedGroups.filter(g => g.section === section.id).sort((a, b) => Math.abs(b.yearly[year]) - Math.abs(a.yearly[year]) || a.label.localeCompare(b.label));
-      return { ...section, items, yearly: Object.fromEntries(comparison.map(y => [y, sum(items.map(g => g.yearly[y]))])),
-        average: period.complete.length ? totalsFor(items, period.complete) / period.complete.length : null,
-        forecast: sum(items.map(g => g.forecast)) };
+      const items = selectedGroups.filter(g => g.section === section.id)
+        .sort((a, b) => Math.abs(selectedValue(b)) - Math.abs(selectedValue(a)) || a.label.localeCompare(b.label));
+      return { ...section, ...aggregate(items), items };
     });
-    const months = Array.from({length:12}, (_, i) => {
-      const month = year + '-' + String(i + 1).padStart(2, '0');
-      return { month, known: period.months.includes(month), complete: period.complete.includes(month),
-        amounts: Object.fromEntries(breakdown.map(section => [section.id, totalsFor(section.items, [month])])) };
+    const availableMonths = new Set(period.months);
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const m = year + '-' + String(i + 1).padStart(2, '0');
+      return {
+        month: m, known: availableMonths.has(m), complete: completeMonths.has(m),
+        amounts: Object.fromEntries(breakdown.map(section => [section.id, sum(section.items.map(g => byMonth(g.monthly, m)))])),
+      };
     });
-    return { year, available, comparison, period, breakdown, months, forecastMonths: forecast?.months.length || 0,
-      totals: Object.fromEntries(comparison.map(y => [y, sum(breakdown.map(s => s.yearly[y]))])),
-      average: period.complete.length ? totalsFor(selectedGroups, period.complete) / period.complete.length : null,
-      forecast: sum(breakdown.map(s => s.forecast)) };
+    const total = aggregate(breakdown);
+    return {
+      year, month, available, comparison, periods, period, breakdown, months, total,
+      forecastMonths: forecast?.months.length || 0,
+      totals: total.yearly, average: total.average, forecast: total.forecast,
+    };
   }
+
   function create({ $, esc, getState, forecast, money }) {
-    let selection, cachedSnapshot, cachedModel, nextYear;
-    const selected = $('spending-year');
+    let selection, selectedMonth = '', cachedSnapshot, cachedModel, nextYear;
+    const yearSelect = $('spending-year');
+    const monthSelect = $('spending-month');
+    const chart = $('spending-months');
     const format = value => value === null || value === undefined ? '—' : money(value / 100);
-    function render() {
-      const { actuals, plan, model } = getState();
-      if (!actuals || actuals.provider !== 'monzo') return;
-      if (cachedSnapshot !== actuals || cachedModel !== model || !nextYear) {
-        nextYear = forecast(actuals, plan);
-        cachedSnapshot = actuals; cachedModel = model;
-      }
-      const data = summarize(actuals, nextYear, selection);
-      selection = data.year;
-      selected.replaceChildren(...[...data.available].reverse().map(y => new Option(y, y, false, y === selection)));
-      const label = data.period.partial ? `${data.period.complete.length} complete months · ${data.period.months.length} months with recorded coverage` : 'Full calendar year';
-      $('spending-coverage').textContent = label + (selection === actuals.as_of.slice(0, 4) ? ' through ' + actuals.as_of : '');
-      $('spending-metrics').innerHTML = [
-        ...data.breakdown.map(section => [section.label, format(section.yearly[selection]), format(section.average) + ' / complete month']),
-        ['Total outgoings', format(data.totals[selection]), format(data.average) + ' / complete month'],
-      ].map(([title, value, sub]) => `<article><span>${esc(title)}</span><strong>${esc(value)}</strong><small>${esc(sub)}</small></article>`).join('');
-      $('spending-legend').innerHTML = sections.map(s => `<span><i class="spending-segment-${s.id}"></i>${esc(s.chartLabel)}</span>`).join('');
-      const positive = m => sum(Object.values(m.amounts).map(v => Math.max(0,v)));
+
+    function renderPeriod(data, actuals) {
+      yearSelect.replaceChildren(...[...data.available].reverse().map(y => new Option(y, y, false, y === data.year)));
+      monthSelect.replaceChildren(new Option('Whole year', ''), ...data.period.months.map(m =>
+        new Option(monthName(m) + (data.period.complete.includes(m) ? '' : '*'), m, false, m === data.month)));
+      const label = data.month
+        ? monthLabel(data.month) + (data.period.complete.includes(data.month) ? ' · complete month' : ' · partial coverage')
+        : data.period.partial
+          ? `${data.period.complete.length} complete months · ${data.period.months.length} months with recorded coverage`
+          : 'Full calendar year';
+      $('spending-coverage').textContent = label + (!data.month && data.year === actuals.as_of.slice(0, 4) ? ' through ' + actuals.as_of : '');
+      const metrics = [...data.breakdown, { ...data.total, label: 'Total outgoings' }];
+      $('spending-metrics').innerHTML = metrics.map(item =>
+        `<article><span>${esc(item.label)}</span><strong>${format(item.selected)}</strong><small>${format(item.average)} / complete month</small></article>`).join('');
+    }
+
+    function renderChart(data) {
+      const positive = m => sum(Object.values(m.amounts).map(v => Math.max(0, v)));
       const max = Math.max(1, ...data.months.filter(m => m.known).map(positive));
-      $('spending-months').innerHTML = data.months.map(m => {
+      chart.innerHTML = data.months.map(m => {
         if (!m.known) return `<div class="spending-month missing"><span class="spending-month-value">—</span><div class="spending-bar-space"></div><span>${monthName(m.month)}</span></div>`;
-        const total = sum(Object.values(m.amounts)), title = `${m.month}: ${format(total)}${m.complete ? '' : ' (partial month)'}`;
-        return `<div class="spending-month${m.complete?'':' partial'}" title="${esc(title)}"><span class="spending-month-value">${format(total)}</span><div class="spending-bar-space"><div class="spending-stack" data-height="${Math.min(100, positive(m)/max*100)}">${sections.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0,m.amounts[s.id])}" title="${esc(s.label+': '+format(m.amounts[s.id]))}"></span>`).join('')}</div></div><span>${monthName(m.month)}${m.complete?'':'*'}</span></div>`;
+        const total = sum(Object.values(m.amounts));
+        const title = `${monthLabel(m.month)}: ${format(total)}${m.complete ? '' : ' (partial month)'}`;
+        const segments = sections.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0, m.amounts[s.id])}" title="${esc(s.label + ': ' + format(m.amounts[s.id]))}"></span>`).join('');
+        const stack = `<span class="spending-stack" data-height="${Math.min(100, positive(m) / max * 100)}">${segments}</span>`;
+        return `<button type="button" class="spending-month${m.complete ? '' : ' partial'}" data-spending-month="${m.month}" aria-pressed="${m.month === data.month}" title="${esc(title)}"><span class="spending-month-value">${format(total)}</span><span class="spending-bar-space">${stack}</span><span>${monthName(m.month)}${m.complete ? '' : '*'}</span></button>`;
       }).join('');
-      for (const stack of $('spending-months').querySelectorAll('[data-height]')) {
+      for (const stack of chart.querySelectorAll('[data-height]')) {
         stack.style.height = stack.dataset.height + '%';
         for (const segment of stack.querySelectorAll('[data-weight]')) segment.style.flexGrow = segment.dataset.weight;
       }
-      $('spending-year-head').innerHTML = '<tr><th scope="col">Category</th>' + data.comparison.map(y => `<th scope="col">${y}${coverage(actuals,y).partial?'*':''}</th>`).join('') + `<th scope="col">${selection} / month</th><th scope="col">Forecast / month</th></tr>`;
-      const cells = values => values.map(v=>`<td>${format(v)}</td>`).join('');
-      const valuesFor = g => [...data.comparison.map(y => g.yearly[y]),g.average,data.forecastMonths?g.forecast/data.forecastMonths:null];
-      $('spending-year-body').innerHTML = data.breakdown.map(s => `<tr class="spending-group-total"><th scope="row">${esc(s.label)}</th>${cells(valuesFor(s))}</tr>` + s.items.map(g=>`<tr class="spending-category"><th scope="row"><details data-transient><summary>${esc(g.label)}</summary><div class="spending-payees">${g.payees.length?g.payees.map(([name,value])=>`<div><span>${esc(name)}</span><b>${format(value)}</b></div>`).join(''):'<p>No recorded payments in this year.</p>'}</div></details></th>${cells(valuesFor(g))}</tr>`).join('')).join('') + `<tr class="spending-grand-total"><th scope="row">Total outgoings</th>${cells([...data.comparison.map(y=>data.totals[y]),data.average,data.forecastMonths?data.forecast/data.forecastMonths:null])}</tr>`;
-      $('spending-note').textContent = 'Amounts are net of refunds. Monthly actual averages use complete calendar months; * indicates partial statement coverage. Forecast monthly figures are the next 12 months averaged, including scheduled annual bills. Wedding, inheritance, company funding and bank transfers are in their own cashflow groups.';
     }
-    selected.addEventListener('change', () => {selection=selected.value;render()});
+
+    function renderTable(data) {
+      const columns = data.month ? [monthLabel(data.month) + (data.period.complete.includes(data.month) ? '' : '*')]
+        : data.comparison.map(y => y + (data.periods[y].partial ? '*' : ''));
+      $('spending-year-head').innerHTML = `<tr><th scope="col">Category</th>${columns.map(label => `<th scope="col">${esc(label)}</th>`).join('')}<th scope="col">${data.year} / month</th><th scope="col">Forecast / month</th></tr>`;
+      const cells = g => {
+        const actual = data.month ? [g.selected] : data.comparison.map(y => g.yearly[y]);
+        return [...actual, g.average, data.forecastMonths ? g.forecast / data.forecastMonths : null]
+          .map(v => `<td>${format(v)}</td>`).join('');
+      };
+      function categoryDetails(g) {
+        const payees = g.payees.length ? g.payees.map(([name, value]) => `<div><span>${esc(name)}</span><b>${format(value)}</b></div>`).join('')
+          : `<p>No recorded payments in this ${data.month ? 'month' : 'year'}.</p>`;
+        const category = g.id.startsWith(categoryPrefix) ? g.id.slice(categoryPrefix.length) : '';
+        const link = data.month && category ? `<a class="spending-reconcile-link" href="?${esc(new URLSearchParams({ view: 'reconcile', month: data.month, category, status: 'all' }).toString())}">View transactions</a>` : '';
+        return `<details data-transient><summary>${esc(g.label)}</summary><div class="spending-payees">${payees}${link}</div></details>`;
+      }
+      $('spending-year-body').innerHTML = data.breakdown.map(section => {
+        const heading = `<tr class="spending-group-total"><th scope="row">${esc(section.label)}</th>${cells(section)}</tr>`;
+        const items = section.items.filter(g => !data.month || g.selected || g.payees.length || g.forecast || g.average);
+        return heading + items.map(g => `<tr class="spending-category"><th scope="row">${categoryDetails(g)}</th>${cells(g)}</tr>`).join('');
+      }).join('') + `<tr class="spending-grand-total"><th scope="row">Total outgoings</th>${cells(data.total)}</tr>`;
+    }
+
+    function render() {
+      const { actuals, plan, model } = getState();
+      if (!actuals || actuals.provider !== 'monzo' || !actuals.months?.length) return;
+      if (cachedSnapshot !== actuals || cachedModel !== model || !nextYear) {
+        nextYear = forecast(actuals, plan);
+        cachedSnapshot = actuals;
+        cachedModel = model;
+      }
+      const data = summarize(actuals, nextYear, selection, selectedMonth);
+      selection = data.year;
+      selectedMonth = data.month;
+      renderPeriod(data, actuals);
+      const chartScroll = chart.scrollLeft;
+      renderChart(data);
+      chart.scrollLeft = chartScroll;
+      renderTable(data);
+    }
+
+    $('spending-legend').innerHTML = sections.map(s => `<span><i class="spending-segment-${s.id}"></i>${esc(s.chartLabel)}</span>`).join('');
+    $('spending-note').textContent = 'Amounts are net of refunds. Monthly actual averages use complete calendar months. * indicates partial statement coverage. Forecast monthly figures average the next 12 months, including scheduled annual bills. Wedding, inheritance, company funding and bank transfers have their own cashflow groups.';
+    yearSelect.addEventListener('change', () => {
+      selection = yearSelect.value;
+      selectedMonth = '';
+      render();
+    });
+    monthSelect.addEventListener('change', () => {
+      selectedMonth = monthSelect.value;
+      render();
+    });
+    chart.addEventListener('click', event => {
+      const button = event.target.closest('[data-spending-month]');
+      if (!button) return;
+      const month = button.dataset.spendingMonth;
+      selectedMonth = selectedMonth === month ? '' : month;
+      render();
+      chart.querySelector(`[data-spending-month="${month}"]`)?.focus({ preventScroll: true });
+    });
     return { render };
   }
-  return { summarize, coverage, create };
+  return { summarize, coverage, create, sections, sectionFor };
 });

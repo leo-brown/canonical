@@ -45,4 +45,20 @@ for (const [category, , section] of categorized) {
   assert.equal(item.forecast,2000);
 }
 assert.equal(split.totals['2026'],127000+categorized.length*2000);
+const february = S.summarize(snapshot, forecast, '2026', '2026-02');
+assert.equal(february.month, '2026-02');
+assert.equal(february.total.selected, 65000);
+assert.equal(february.total.average, split.total.average);
+assert.deepEqual(february.breakdown.find(s=>s.id==='daily').items.find(g=>g.label==='Groceries').payees, [['Food shop',15000]]);
+const invalidMonth = S.summarize(snapshot, forecast, '2026', '2025-01');
+assert.equal(invalidMonth.month, '');
+assert.equal(invalidMonth.total.selected, split.total.selected);
+// A purchase and refund in different months still belong in both monthly bars.
+snapshot.nodes.push({id:'monzo:category:transport',kind:'group',parent:'cogs',label:'Transport'},
+  {id:'transport',kind:'line',parent:'monzo:category:transport',label:'Rail',history:{'2026-01':-50,'2026-02':50}});
+const refundMonth = S.summarize(snapshot, forecast, '2026', '2026-02');
+assert.equal(refundMonth.total.selected,60000);
+assert.equal(refundMonth.totals['2026'],split.totals['2026']);
+assert.equal(refundMonth.breakdown.find(s=>s.id==='daily').items.find(g=>g.label==='Transport').selected,-5000);
+
 console.log('PASS: annual household spending, expense groups, net refunds, partial months, project exclusion and forecast allowances.');

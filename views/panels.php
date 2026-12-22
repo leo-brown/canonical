@@ -60,10 +60,10 @@ if (!defined('CASHFLOW_ROOT')) {
  <details id="valuation-bridge" class="valuation-bridge" hidden><summary>How the selected Xero EBITDA is calculated</summary><table class="valuation-table"><tbody id="valuation-bridge-rows"></tbody></table><p class="valuation-notes">Includes signed depreciation reversals and adds back dividends coded as expenses. Grants, one-offs and owner remuneration otherwise retain their Xero treatment.</p><ul id="valuation-addbacks"></ul></details>
 </section>
 <section id="spending-panel" aria-label="Household spending by calendar year" hidden>
-  <div class="spending-heading"><div><h2>Household spending.</h2><p id="spending-coverage"></p></div><label>Calendar year<select id="spending-year"></select></label></div>
+  <div class="spending-heading"><div><h2>Household spending.</h2><p id="spending-coverage"></p></div><div class="spending-period"><label>Calendar year<select id="spending-year"></select></label><label>Month<select id="spending-month"></select></label></div></div>
   <div class="spending-metrics" id="spending-metrics"></div>
   <section class="spending-section"><div class="spending-section-heading"><h3>Monthly outgoings</h3><div id="spending-legend" class="spending-legend"></div></div><div id="spending-months" class="spending-months"></div></section>
-  <section class="spending-section"><div class="spending-section-heading"><h3>Spending by category</h3><span class="muted">Expand a category to see payees.</span></div><div class="table-scroll" tabindex="0" aria-label="Calendar year spending comparison"><table class="spending-table"><thead id="spending-year-head"></thead><tbody id="spending-year-body"></tbody></table></div><p class="spending-note" id="spending-note"></p></section>
+  <section class="spending-section"><div class="spending-section-heading"><h3>Spending by category</h3><span class="muted">Choose a month or chart bar, then expand a category to see payees.</span></div><div class="table-scroll" tabindex="0" aria-label="Calendar year spending comparison"><table class="spending-table"><thead id="spending-year-head"></thead><tbody id="spending-year-body"></tbody></table></div><p class="spending-note" id="spending-note"></p></section>
 </section>
 <section id="forecast-panel" aria-label="Cashflow forecast"
   ><div class="forecast-export-toolbar"><p class="table-cash-basis"
