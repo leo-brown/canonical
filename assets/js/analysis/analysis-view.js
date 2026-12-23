@@ -266,7 +266,7 @@
         if (event.target.closest('[data-review-loan-terms]')) reviewLoanTerms();
       });
 
-      // Use the already-plotted values for the focused month so the tooltip follows the selected lines.
+      // Keep the hover marker on the plotted trend while reporting the original monthly figure.
       function showAnalysisMonth(index) {
         if (!analysisPlot) return;
         if (index === analysisHover && !$('analysis-tooltip').hidden) return;
@@ -288,7 +288,10 @@
         const tooltip = $('analysis-tooltip');
         const hasModels = plot.series.some((series) => series.model);
         tooltip.classList.toggle('has-models', hasModels);
-        tooltip.innerHTML = `<strong>${monthName(model.months[index])}</strong>${plot.series.map((series) => `<div><span class="analysis-key analysis-${series.id}${series.model ? ' analysis-model-key' : ''}">${esc(series.label)}</span><b class="${series.values[index] < 0 ? 'analysis-negative-value' : ''}">${Number.isFinite(series.values[index]) ? money(series.values[index]) : series.model ? 'Not drawn' : 'Not available'}${Number.isFinite(series.rawValues?.[index]) ? `<small class="analysis-raw-value">Month ${money(series.rawValues[index])}</small>` : ''}</b></div>`).join('')}`;
+        tooltip.innerHTML = `<strong>${monthName(model.months[index])}</strong>${plot.series.map((series) => {
+          const value = (series.rawValues || series.values)[index];
+          return `<div><span class="analysis-key analysis-${series.id}${series.model ? ' analysis-model-key' : ''}">${esc(series.label)}</span><b class="${value < 0 ? 'analysis-negative-value' : ''}">${Number.isFinite(value) ? money(value) : series.model ? 'Not drawn' : 'Not available'}</b></div>`;
+        }).join('')}`;
         const keys = tooltip.querySelectorAll('.analysis-key');
         plot.series.forEach((s, i) => {
           if (s.color) keys[i].style.color = s.color;
