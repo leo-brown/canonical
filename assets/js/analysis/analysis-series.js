@@ -21,7 +21,10 @@
   const categoryId = key => categoryPrefix + key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
   const eatingOutId = categoryId('monzo:category:eating_out');
   const defaultSpending = ['spend-without-property', 'spend-daily', 'spend-family', eatingOutId];
-  const spendingColours = ['#26776a', '#5d8f32', '#be598c', '#535da5', '#00869c', '#6d7872', '#9b6a2d', '#c48720'];
+  const spendingColours = {
+    daily: '#26776a', family: '#5d8f32', gifts: '#be598c', household: '#535da5', utilities: '#00869c',
+    other: '#6d7872', financing: '#9b6a2d', major: '#c48720', insurance: '#a65437', mortgages: '#6b579b', tax: '#60784c',
+  };
   const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
   const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
 
@@ -30,7 +33,10 @@
     const personal = actuals.provider === 'monzo' && actuals.workspace_preset === 'personal';
     const cash = Accounts.cashPosition(actuals, model);
     const accounts = Accounts.closing(actuals, model);
-    const financingPayments = Analysis.financingPayments(model).netValues;
+    const mortgagePayments = personal ? Analysis.financingPayments(model, node => Spending.isMortgage(node, model.map)).netValues : null;
+    const otherPayments = personal ? Analysis.financingPayments(model, node => !Spending.isMortgage(node, model.map)).netValues : null;
+    const financingPayments = personal ? mortgagePayments.map((value, i) => Number.isFinite(value) && Number.isFinite(otherPayments[i]) ? Math.round((value + otherPayments[i]) * 100) / 100 : null)
+      : Analysis.financingPayments(model).netValues;
     const reimbursed = [...model.map.values()].some(node => node.reimbursement_of);
     const masked = values => Accounts.combined(actuals, model, values);
     const line = (id, label, values, color) => ({ id, label, values, ...(color ? { color } : {}) });
@@ -62,11 +68,12 @@
     }
     const groups = [], detail = [];
     if (personal) {
-      const breakdown = Spending.analysisSeries(model, financingPayments);
+      const breakdown = Spending.analysisSeries(model, otherPayments, mortgagePayments);
       flow.splice(2, 0, line('spend-without-property', 'Expenditure excl. property works', masked(breakdown.withoutPropertyWorks), '#a24868'));
       groups.push(line('spend-combined-household', 'Household (everyday + family)', masked(breakdown.household), '#7256a4'));
-      breakdown.sections.forEach((section, index) => {
-        groups.push(line('spend-' + section.id, section.label, masked(section.values), spendingColours[index]));
+      breakdown.sections.forEach(section => {
+        const index = Object.keys(spendingColours).indexOf(section.id);
+        groups.push(line('spend-' + section.id, section.label, masked(section.values), spendingColours[section.id]));
         if (section.components.length) detail.push({ id: 'spend-' + section.id, label: section.label, lines: section.components.map((component, i) =>
           line(categoryId(component.key), component.label, masked(component.values), componentColours[(i + index * 3) % componentColours.length])) });
       });
@@ -105,10 +112,16 @@
     const mutedKey = 'canonical.analysis.muted-series.v1';
     const smoothedKey = 'canonical.analysis.smoothed-series.v1';
     const focusKey = 'canonical.analysis.balance-focus.v1';
+    let migratedDebt = false;
     const read = key => {
       try {
         const values = JSON.parse(storage?.getItem(key) || 'null');
-        return Array.isArray(values) ? values : null;
+        if (!Array.isArray(values)) return null;
+        if (values.includes('spend-debt')) {
+          migratedDebt = true;
+          return values.flatMap(id => id === 'spend-debt' ? ['spend-mortgages', 'spend-financing', 'spend-tax'] : [id]);
+        }
+        return values;
       } catch { return null; }
     };
     const savedHidden = read(hiddenKey);
@@ -164,10 +177,11 @@
         for (const id of lineIds) if (selected(id) && canSmooth(id)) smoothed.add(id);
         changed = true;
       }
-      if (changed || migratedSpending) save();
+      if (changed || migratedSpending || migratedDebt) save();
       migrateFocus = false;
       migrateSmoothing = false;
       migratedSpending = false;
+      migratedDebt = false;
     }
     function selected(id) {
       return spendingId(id) ? spending?.has(id) === true : !unselected.has(id);

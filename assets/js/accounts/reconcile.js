@@ -41,7 +41,7 @@ function categoryOptions(categories) {
   const grouped = new Map(groups.map(group => [group.id, []]));
   const sorted = Object.entries(categories).sort((a,b) => a[1].label.localeCompare(b[1].label));
   for (const [key, value] of sorted) {
-    const group = value.project ? 'projects' : value.root === 'sales' ? 'income' : spending.sectionFor(value.root,key) || 'transfers';
+    const group = value.project ? 'projects' : value.root === 'sales' ? 'income' : value.spending_group || spending.sectionFor(value.root,key) || 'transfers';
     grouped.get(group).push([key,value.label]);
   }
   function build(allowSalary) {

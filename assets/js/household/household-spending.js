@@ -10,9 +10,12 @@
     { id: 'family', label: 'Family & children', chartLabel: 'Family' },
     { id: 'gifts', label: 'Gifts & charity', chartLabel: 'Gifts & charity' },
     { id: 'household', label: 'Household bills & maintenance', chartLabel: 'Household bills' },
+    { id: 'insurance', label: 'Insurance', chartLabel: 'Insurance' },
     { id: 'utilities', label: 'Energy & utilities', chartLabel: 'Energy & utilities' },
     { id: 'other', label: 'Other & uncategorised', chartLabel: 'Other' },
-    { id: 'debt', label: 'Debt payments & taxes', chartLabel: 'Debt & taxes' },
+    { id: 'mortgages', label: 'Mortgages', chartLabel: 'Mortgages' },
+    { id: 'financing', label: 'Financing', chartLabel: 'Financing' },
+    { id: 'tax', label: 'Tax', chartLabel: 'Tax' },
     { id: 'major', label: 'Property works & major purchases', chartLabel: 'Property works' },
   ];
   const categoryPrefix = 'monzo:category:';
@@ -27,11 +30,13 @@
   const lastDay = m => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
 
   function sectionFor(root, category) {
-    if (root === 'financing' || root === 'people_tax') return 'debt';
+    if (root === 'financing') return category === 'mortgages' ? 'mortgages' : 'financing';
+    if (root === 'people_tax') return 'tax';
     if (root === 'capex') return 'major';
     if (root !== 'cogs' && root !== 'operating') return null;
     if (['family', 'childcare', 'education'].includes(category)) return 'family';
     if (['gifts', 'charity'].includes(category)) return 'gifts';
+    if (['insurance', 'home_insurance', 'life_assurance', 'preset:personal:7'].includes(category)) return 'insurance';
     if (['gas', 'electricity', 'utilities'].includes(category)) return 'utilities';
     if (['general', 'expenses'].includes(category)) return 'other';
     return root === 'operating' ? 'household' : 'daily';
@@ -59,9 +64,15 @@
     return { key, label, section, root };
   }
 
+  // A linked repayment receipt belongs to the same financing group as the loan it reimburses.
+  function isMortgage(node, map) {
+    const lender = map.get(node.reimbursement_of) || node;
+    return spendingCategory(lender, map)?.section === 'mortgages';
+  }
+
   // The Analysis graph uses the same category assignments as the Spending
   // report, with the actual-plus-forecast values from the current cash model.
-  function analysisSeries(model, financingPayments) {
+  function analysisSeries(model, financingPayments, mortgagePayments = model.months.map(() => 0)) {
     const length = model.months.length;
     const totals = new Map(sections.map(section => [section.id, Array(length).fill(0)]));
     const components = new Map();
@@ -84,10 +95,12 @@
       const values = model.values.get(node.id);
       if (values) add(category, model.months.map((_, i) => -cents(values[i])));
     }
-    // Borrowing proceeds cannot offset repayments. Reuse the financing
-    // outflow series from Analysis for the financing portion of debt spending.
-    add({ key: 'finance-payments', section: 'debt', label: 'Net loan repayments & fees' },
+    // Borrowing proceeds cannot offset repayments. Reuse the net payment series
+    // for mortgages and other financing, while taxes remain their own cash rows.
+    add({ key: 'finance-payments', section: 'financing', label: 'Net loan repayments & fees' },
       financingPayments.map(value => Number.isFinite(value) ? cents(value) : null));
+    add({ key: 'mortgage-payments', section: 'mortgages', label: 'Mortgage payments' },
+      mortgagePayments.map(value => Number.isFinite(value) ? cents(value) : null));
     const pounds = values => values.map(value => value === null ? null : value / 100);
     const sumSections = ids => Array.from({ length }, (_, i) => {
       const values = ids.map(id => totals.get(id)[i]);
@@ -239,7 +252,11 @@
     const hiddenSections = new Set();
     try {
       const saved = JSON.parse(root.sessionStorage.getItem(preferenceKey));
-      if (Array.isArray(saved)) for (const section of sections) if (saved.includes(section.id)) hiddenSections.add(section.id);
+      if (Array.isArray(saved)) {
+        const previous = saved.includes('debt') ? [...saved, 'mortgages', 'financing', 'tax'] : saved;
+        for (const section of sections) if (previous.includes(section.id)) hiddenSections.add(section.id);
+        if (saved.includes('debt')) root.sessionStorage.setItem(preferenceKey, JSON.stringify([...hiddenSections]));
+      }
     } catch {}
     const format = value => value === null || value === undefined ? '—' : money(value / 100);
 
@@ -350,5 +367,5 @@
     });
     return { render };
   }
-  return { summarize, coverage, create, sections, sectionFor, analysisSeries, chartBreakdown };
+  return { summarize, coverage, create, sections, sectionFor, isMortgage, analysisSeries, chartBreakdown };
 });

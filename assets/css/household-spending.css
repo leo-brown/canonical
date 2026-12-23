@@ -3,9 +3,9 @@
 .spending-heading p,.spending-note { color:var(--muted); margin:.35rem 0; font-size:14px; }
 .spending-period { display:flex; flex-wrap:wrap; gap:10px; }
 .spending-period label { min-width:110px; flex:1; }
-.spending-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
+.spending-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
 .spending-metrics article { padding:10px 12px; display:grid; align-content:start; gap:3px; border:1px solid var(--line); border-radius:7px; background:#fff; min-width:0; }
-.spending-metrics article:last-child { grid-column:span 2; background:var(--ink); color:white; border-color:var(--ink); }
+.spending-metrics article:last-child { background:var(--ink); color:white; border-color:var(--ink); }
 .spending-metrics article span { font-size:12px; font-weight:600; }
 .spending-metrics article strong { font-size:clamp(1.15rem,1.7vw,1.5rem); letter-spacing:-.025em; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .spending-metrics article small { font-size:11px; color:var(--muted); }
@@ -36,9 +36,12 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-segment-family { background:#88bba5; }
 .spending-segment-gifts { background:#ce85b4; }
 .spending-segment-household { background:#436c9b; }
+.spending-segment-insurance { background:#b66e55; }
 .spending-segment-utilities { background:#8dbbe5; }
 .spending-segment-other { background:#a2aaa5; }
-.spending-segment-debt { background:#66588a; }
+.spending-segment-mortgages { background:#66588a; }
+.spending-segment-financing { background:#a17b9c; }
+.spending-segment-tax { background:#7d8c5c; }
 .spending-segment-major { background:#e1a858; }
 .spending-segment { flex-basis:0; min-height:0; }
 .spending-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; min-width:740px; }
@@ -55,8 +58,8 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-payees b { white-space:nowrap; font-weight:600; }
 .spending-payee-heading { color:var(--ink); font-weight:600; margin:8px 0 3px; }
 .spending-reconcile-link { display:inline-block; margin:8px 0 0 14px; font-size:12px; font-weight:600; color:var(--ink); }
-@media(max-width:1050px) { .spending-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .spending-metrics article:last-child { grid-column:auto; } }
-@media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .spending-metrics article { padding:9px 10px; } .spending-metrics article:last-child { grid-column:span 2; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } .spending-legend-item { min-height:32px; } }
+@media(max-width:1050px) { .spending-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .spending-metrics article { padding:9px 10px; } .spending-metrics article:last-child { grid-column:auto; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } .spending-legend-item { min-height:32px; } }
 
 #retirement-assets > summary { cursor:pointer; font-size:16px; font-weight:600; }
 #retirement-assets-list { margin-top:12px; }

@@ -30,6 +30,7 @@ assert.equal(result.months[3].known,false);
 const categorized = [
   ['family','cogs','family'], ['childcare','cogs','family'], ['gifts','cogs','gifts'],
   ['charity','operating','gifts'], ['bills','operating','household'], ['house_maintenance','operating','household'],
+  ['home_insurance','operating','insurance'], ['life_assurance','operating','insurance'], ['insurance','operating','insurance'],
   ['gas','operating','utilities'], ['electricity','operating','utilities'], ['general','operating','other'],
 ];
 for (const [category, root] of categorized) {
@@ -75,7 +76,7 @@ const emptyBars = S.chartBreakdown(result.months, new Set(S.sections.map(s=>s.id
 assert.equal(emptyBars.visible.length,0);
 assert.equal(emptyBars.max,1);
 assert.equal(emptyBars.bars.find(m=>m.known).total,0);
-const refundBar = S.chartBreakdown([{known:true, amounts:{daily:-1500,debt:1000}}], new Set(S.sections.filter(s=>!['daily','debt'].includes(s.id)).map(s=>s.id)));
+const refundBar = S.chartBreakdown([{known:true, amounts:{daily:-1500,financing:1000}}], new Set(S.sections.filter(s=>!['daily','financing'].includes(s.id)).map(s=>s.id)));
 assert.equal(refundBar.bars[0].total,-500);
 assert.equal(refundBar.max,1000);
 
@@ -90,7 +91,7 @@ assert.equal(projected.total.remainingSelected,58000);
 assert.equal(projected.total.selected,60000);
 assert.equal(projected.months[2].projected,true);
 assert.equal(projected.months[2].amounts.daily,10000);
-assert.equal(projected.months[2].amounts.debt,50000);
+assert.equal(projected.months[2].amounts.mortgages,50000);
 assert.equal(projected.totals['2026'],refundMonth.totals['2026']+58000);
 assert.equal(projected.forecastMonths,2);
 assert.equal(projected.total.forecast,125000);
@@ -120,16 +121,21 @@ const chartValues = new Map([
   ['payee:family',[-20,-20]], ['manual:household-budget:childcare',[-10,-10]],
   ['payee:gifts',[-5,-10]], ['payee:charity',[-5,-10]],
   ['payee:gas',[-200,-100]], ['payee:electricity',[-300,-250]], ['water',[-15,-15]],
+  ['payee:home_insurance',[-50,0]], ['payee:life_assurance',[-20,-20]], ['payee:insurance',[-10,0]],
   ['building-payment',[-4560,0]], ['tax-payment',[-1400,-1400]], ['hotel',[-9999,0]],
 ]);
-const analysis = S.analysisSeries({months:['2026-04','2026-05'],map:chartMap,values:chartValues},[500,null]);
+const analysis = S.analysisSeries({months:['2026-04','2026-05'],map:chartMap,values:chartValues},[500,null],[200,300]);
 const get = id=>analysis.sections.find(section=>section.id===id);
 assert.deepEqual(get('daily').values,[225,275]);
 assert.deepEqual(get('family').values,[30,30]);
 assert.deepEqual(analysis.household,[255,305]);
 assert.deepEqual(get('gifts').values,[10,20]);
+assert.deepEqual(get('insurance').values,[80,20]);
+assert.deepEqual(get('household').values,[0,0]);
 assert.deepEqual(get('utilities').values,[515,365]);
 assert.deepEqual(get('utilities').components.find(category=>category.label==='Other utilities').values,[15,15]);
 assert.deepEqual(get('major').values,[4560,0]);
-assert.deepEqual(get('debt').values,[1900,null]);
-assert.deepEqual(analysis.withoutPropertyWorks,[2680,null]);
+assert.deepEqual(get('financing').values,[500,null]);
+assert.deepEqual(get('mortgages').values,[200,300]);
+assert.deepEqual(get('tax').values,[1400,1400]);
+assert.deepEqual(analysis.withoutPropertyWorks,[2960,null]);

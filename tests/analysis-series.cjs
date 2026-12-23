@@ -26,6 +26,11 @@ assert.equal(series('cash-reserve').label,'Reserves');
 assert.deepEqual(series('cash-reserve').values,[80,100,100]);
 assert.deepEqual(series('cash-total').values,[350,450,550]);
 assert.deepEqual(series('spend-daily').values,[10,20,30]);
+assert.equal(series('spend-insurance').label,'Insurance');
+assert.equal(series('spend-utilities').color,'#00869c');
+assert.equal(series('spend-mortgages').label,'Mortgages');
+assert.equal(series('spend-financing').label,'Financing');
+assert.equal(series('spend-tax').label,'Tax');
 assert.deepEqual(series(Series.categoryId('monzo:category:eating_out')).values,[10,20,30]);
 assert.equal(chart.accountLines.length,2);
 assert.equal(new Set(chart.all.map(line=>line.id)).size,chart.all.length);
@@ -34,6 +39,20 @@ assert.equal(business.personal,false);
 assert.equal(business.groups.length,0);
 assert.equal(business.accountLines.length,0);
 assert.equal(business.balances.find(line=>line.id==='cash').label,'Closing cash');
+
+const financeMap = new Map([...map,
+  ['financing',{id:'financing',kind:'group',parent:null,label:'Financing'}],
+  ['monzo:category:mortgages',{id:'monzo:category:mortgages',kind:'group',parent:'financing',label:'Mortgages'}],
+  ['monzo:category:financing',{id:'monzo:category:financing',kind:'group',parent:'financing',label:'Financing'}],
+  ['mortgage',{id:'mortgage',kind:'line',parent:'monzo:category:mortgages',label:'Mortgage'}],
+  ['loan',{id:'loan',kind:'line',parent:'monzo:category:financing',label:'Personal loan'}],
+  ['receipt',{id:'receipt',kind:'line',parent:'monzo:category:financing',label:'Loan reimbursement',reimbursement_of:'loan'}],
+]);
+const loanForecast = new Map([['mortgage',[-100,-150,-200]],['loan',[-50,-60,-70]],['receipt',[25,30,35]]]);
+const financeChart = Series.build(actuals,{...model,map:financeMap,forecastValues:loanForecast,values:new Map([...model.values,...loanForecast])},debt);
+assert.deepEqual(financeChart.all.find(line=>line.id==='spend-mortgages').values,[100,150,200]);
+assert.deepEqual(financeChart.all.find(line=>line.id==='spend-financing').values,[25,30,35]);
+assert.deepEqual(financeChart.all.find(line=>line.id==='payments').values,[125,180,235]);
 
 const memory=new Map([['canonical.analysis.hidden-series.v1',JSON.stringify(['cash','financing'])]]);
 const storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
@@ -118,4 +137,17 @@ visibility.toggleFocus(chart.balanceLineIds);
 assert.ok(visibility.visible('cash'));
 assert.ok(!visibility.selected('cash-reserve'));
 assert.ok(visibility.visible('bank-joint'));
+
+// Preserve the user's visibility and smoothing choices when the combined debt group is split.
+memory.set('canonical.analysis.visible-spending.v2', JSON.stringify(['spend-debt']));
+memory.set('canonical.analysis.muted-series.v1', JSON.stringify(['spend-debt']));
+memory.set('canonical.analysis.smoothed-series.v1', JSON.stringify(['spend-debt']));
+visibility=Series.visibility(storage);
+visibility.initialise({personal:true,hasReserves:true});
+for (const id of ['spend-mortgages','spend-financing','spend-tax']) {
+  assert.ok(visibility.selected(id));
+  assert.ok(!visibility.visible(id));
+  assert.ok(visibility.isSmoothed(id));
+}
+assert.ok(!JSON.parse(memory.get('canonical.analysis.visible-spending.v2')).includes('spend-debt'));
 console.log('PASS: analysis series, reserves, line selection, temporary visibility and focus restoration.');

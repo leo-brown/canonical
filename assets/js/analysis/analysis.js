@@ -21,14 +21,14 @@
    * Use the adjusted leaf rows once: schedules and principal balances describe
    * the same money, so adding them again would double-count interest/payoffs.
    */
-  function financingPayments(model) {
+  function financingPayments(model, include = () => true) {
     const cents = (value) => Math.round((Math.abs(value) + Number.EPSILON) * 100) * Math.sign(value),
       totals = model.months.map(() => 0),
       reimbursements = model.months.map(() => 0),
       unknown = new Set(),
       offers = new Map((model.financingModels || []).map((offer) => [offer.id, offer]));
     for (const node of model.map.values()) {
-      if (node.kind !== 'line' || node.director_commitment_id) continue;
+      if (node.kind !== 'line' || node.director_commitment_id || !include(node)) continue;
       if (node.reimbursement_of) {
         const actual = model.actualValues?.get(node.id) || [], future = model.forecastValues?.get(node.id) || [];
         model.months.forEach((_, i) => { reimbursements[i] += cents(actual[i] || 0) + cents(future[i] || 0); });
