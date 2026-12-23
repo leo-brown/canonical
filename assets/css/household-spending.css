@@ -3,18 +3,24 @@
 .spending-heading p,.spending-note { color:var(--muted); margin:.35rem 0; font-size:14px; }
 .spending-period { display:flex; flex-wrap:wrap; gap:10px; }
 .spending-period label { min-width:110px; flex:1; }
-.spending-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
-.spending-metrics article { padding:18px; display:grid; align-content:start; gap:6px; border:1px solid var(--line); border-radius:8px; background:#fff; }
-.spending-metrics article:last-child { background:var(--ink); color:white; border-color:var(--ink); }
-.spending-metrics article span { font-size:13px; font-weight:600; }
-.spending-metrics article strong { font-size:clamp(1.3rem,2.6vw,2rem); letter-spacing:-.035em; font-variant-numeric:tabular-nums; }
-.spending-metrics article small { font-size:12px; color:var(--muted); }
+.spending-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
+.spending-metrics article { padding:10px 12px; display:grid; align-content:start; gap:3px; border:1px solid var(--line); border-radius:7px; background:#fff; min-width:0; }
+.spending-metrics article:last-child { grid-column:span 2; background:var(--ink); color:white; border-color:var(--ink); }
+.spending-metrics article span { font-size:12px; font-weight:600; }
+.spending-metrics article strong { font-size:clamp(1.15rem,1.7vw,1.5rem); letter-spacing:-.025em; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.spending-metrics article small { font-size:11px; color:var(--muted); }
 .spending-metrics article:last-child small { color:#e1eee7; }
 .spending-section { background:white; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:18px; }
 .spending-section-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-.spending-legend { display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:12px; color:var(--muted); }
-.spending-legend span { display:flex; gap:5px; align-items:center; }
-.spending-legend i { width:10px; height:10px; border-radius:2px; display:inline-block; }
+.spending-chart-section { margin-bottom:12px; }
+#spending-chart-status { display:block; margin-top:3px; font-size:11px; color:var(--muted); }
+.spending-legend { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.spending-legend-item { display:inline-flex; gap:5px; align-items:center; border:1px solid #dce5df; border-radius:5px; background:#f7f9f7; padding:4px 6px; font-size:12px; min-height:28px; color:var(--ink); cursor:pointer; }
+.spending-legend-item:hover { background:#eaf0eb; }
+.spending-legend-item input { flex:0 0 14px; width:14px; height:14px; min-height:14px; margin:0; padding:0; accent-color:#1f6659; }
+.spending-legend-item i { width:10px; height:10px; border-radius:2px; display:inline-block; flex:0 0 auto; }
+.spending-legend-item:has(input:not(:checked)) { background:#fff; color:var(--muted); border-style:dashed; }
+.spending-legend-item input:not(:checked) + i { opacity:.35; }
 .spending-months { display:grid; grid-template-columns:repeat(12,minmax(58px,1fr)); gap:12px; overflow-x:auto; padding:8px 0; }
 .spending-month { display:grid; color:var(--ink); background:transparent; border:0; border-radius:5px; padding:4px; width:100%; min-width:0; grid-template-rows:22px 145px 24px; text-align:center; gap:4px; font-size:12px; font-weight:500; font-variant-numeric:tabular-nums; }
 .spending-month-value { font-size:12px; font-weight:600; }
@@ -46,7 +52,8 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-payees div { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:3px 0; }
 .spending-payees b { white-space:nowrap; font-weight:600; }
 .spending-reconcile-link { display:inline-block; margin:8px 0 0 14px; font-size:12px; font-weight:600; color:var(--ink); }
-@media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .spending-metrics article { padding:12px; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } }
+@media(max-width:1050px) { .spending-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .spending-metrics article:last-child { grid-column:auto; } }
+@media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .spending-metrics article { padding:9px 10px; } .spending-metrics article:last-child { grid-column:span 2; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } .spending-legend-item { min-height:32px; } }
 
 #retirement-assets > summary { cursor:pointer; font-size:16px; font-weight:600; }
 #retirement-assets-list { margin-top:12px; }

@@ -58,8 +58,8 @@ if (!defined('CASHFLOW_ROOT')) {
 </section>
 <section id="spending-panel" aria-label="Household spending by calendar year" hidden>
   <div class="spending-heading"><div><h2>Household spending.</h2><p id="spending-coverage"></p></div><div class="spending-period"><label>Calendar year<select id="spending-year"></select></label><label>Month<select id="spending-month"></select></label></div></div>
+  <section class="spending-section spending-chart-section"><div class="spending-section-heading"><div><h3>Monthly outgoings</h3><small id="spending-chart-status" role="status" hidden></small></div><div id="spending-legend" class="spending-legend" role="group" aria-label="Spending groups shown on chart"></div></div><div id="spending-months" class="spending-months"></div></section>
   <div class="spending-metrics" id="spending-metrics"></div>
-  <section class="spending-section"><div class="spending-section-heading"><h3>Monthly outgoings</h3><div id="spending-legend" class="spending-legend"></div></div><div id="spending-months" class="spending-months"></div></section>
   <section class="spending-section"><div class="spending-section-heading"><h3>Spending by category</h3><span class="muted">Choose a month or chart bar, then expand a category to see payees.</span></div><div class="table-scroll" tabindex="0" aria-label="Calendar year spending comparison"><table class="spending-table"><thead id="spending-year-head"></thead><tbody id="spending-year-body"></tbody></table></div><p class="spending-note" id="spending-note"></p></section>
   <details id="retirement-assets" class="spending-section" hidden><summary>Retirement assets</summary><div id="retirement-assets-list"></div></details>
 </section>

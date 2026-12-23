@@ -199,11 +199,29 @@
     };
   }
 
+  // Only the chart uses the selected spending groups; month totals retain net refunds.
+  function chartBreakdown(months, hidden = new Set()) {
+    const visible = sections.filter(section => !hidden.has(section.id));
+    const bars = months.map(month => {
+      const amounts = visible.map(section => month.amounts[section.id]);
+      return { ...month, total: sum(amounts), positive: sum(amounts.map(value => Math.max(0, value))) };
+    });
+    return { visible, bars, max: Math.max(1, ...bars.filter(month => month.known).map(month => month.positive)) };
+  }
+
   function create({ $, esc, getState, forecast, money }) {
-    let selection, selectedMonth = '', cachedSnapshot, cachedModel, nextYear;
+    let selection, selectedMonth = '', cachedSnapshot, cachedModel, nextYear, currentReport;
     const yearSelect = $('spending-year');
     const monthSelect = $('spending-month');
     const chart = $('spending-months');
+    const legend = $('spending-legend');
+    const chartStatus = $('spending-chart-status');
+    const preferenceKey = 'canonical.spending.hidden-sections.v1';
+    const hiddenSections = new Set();
+    try {
+      const saved = JSON.parse(root.sessionStorage.getItem(preferenceKey));
+      if (Array.isArray(saved)) for (const section of sections) if (saved.includes(section.id)) hiddenSections.add(section.id);
+    } catch {}
     const format = value => value === null || value === undefined ? '—' : money(value / 100);
 
     function renderPeriod(data, actuals) {
@@ -222,20 +240,23 @@
     }
 
     function renderChart(data) {
-      const positive = m => sum(Object.values(m.amounts).map(v => Math.max(0, v)));
-      const max = Math.max(1, ...data.months.filter(m => m.known).map(positive));
-      chart.innerHTML = data.months.map(m => {
+      const { visible, bars, max } = chartBreakdown(data.months, hiddenSections);
+      const scroll = chart.scrollLeft;
+      chartStatus.hidden = visible.length === sections.length;
+      chartStatus.textContent = visible.length ? `${visible.length} of ${sections.length} groups shown` : 'Select groups to show on the chart';
+      chart.innerHTML = bars.map(m => {
         if (!m.known) return `<div class="spending-month missing"><span class="spending-month-value">—</span><div class="spending-bar-space"></div><span>${monthName(m.month)}</span></div>`;
-        const total = sum(Object.values(m.amounts));
-        const title = `${monthLabel(m.month)}: ${format(total)}${m.complete ? '' : ' (partial month)'}`;
-        const segments = sections.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0, m.amounts[s.id])}" title="${esc(s.label + ': ' + format(m.amounts[s.id]))}"></span>`).join('');
-        const stack = `<span class="spending-stack" data-height="${Math.min(100, positive(m) / max * 100)}">${segments}</span>`;
-        return `<button type="button" class="spending-month${m.complete ? '' : ' partial'}" data-spending-month="${m.month}" aria-pressed="${m.month === data.month}" title="${esc(title)}"><span class="spending-month-value">${format(total)}</span><span class="spending-bar-space">${stack}</span><span>${monthName(m.month)}${m.complete ? '' : '*'}</span></button>`;
+        const total = visible.length ? format(m.total) : '—';
+        const title = `${monthLabel(m.month)}: ${total}${hiddenSections.size && visible.length ? ' shown' : ''}${m.complete ? '' : ' (partial month)'}`;
+        const segments = visible.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0, m.amounts[s.id])}" title="${esc(s.label + ': ' + format(m.amounts[s.id]))}"></span>`).join('');
+        const stack = `<span class="spending-stack" data-height="${Math.min(100, m.positive / max * 100)}">${segments}</span>`;
+        return `<button type="button" class="spending-month${m.complete ? '' : ' partial'}" data-spending-month="${m.month}" aria-pressed="${m.month === data.month}" title="${esc(title)}"><span class="spending-month-value">${total}</span><span class="spending-bar-space">${stack}</span><span>${monthName(m.month)}${m.complete ? '' : '*'}</span></button>`;
       }).join('');
       for (const stack of chart.querySelectorAll('[data-height]')) {
         stack.style.height = stack.dataset.height + '%';
         for (const segment of stack.querySelectorAll('[data-weight]')) segment.style.flexGrow = segment.dataset.weight;
       }
+      chart.scrollLeft = scroll;
     }
 
     function renderTable(data) {
@@ -270,16 +291,24 @@
         cachedModel = model;
       }
       const data = summarize(actuals, nextYear, selection, selectedMonth);
+      currentReport = data;
       selection = data.year;
       selectedMonth = data.month;
       renderPeriod(data, actuals);
-      const chartScroll = chart.scrollLeft;
       renderChart(data);
-      chart.scrollLeft = chartScroll;
       renderTable(data);
     }
 
-    $('spending-legend').innerHTML = sections.map(s => `<span><i class="spending-segment-${s.id}"></i>${esc(s.chartLabel)}</span>`).join('');
+    legend.innerHTML = sections.map(s => `<label class="spending-legend-item"><input type="checkbox" data-spending-section="${s.id}"${hiddenSections.has(s.id) ? '' : ' checked'}><i class="spending-segment-${s.id}" aria-hidden="true"></i><span>${esc(s.chartLabel)}</span></label>`).join('');
+    legend.addEventListener('change', event => {
+      const checkbox = event.target.closest('input[data-spending-section]');
+      if (!checkbox) return;
+      const id = checkbox.dataset.spendingSection;
+      if (checkbox.checked) hiddenSections.delete(id);
+      else hiddenSections.add(id);
+      try { root.sessionStorage.setItem(preferenceKey, JSON.stringify([...hiddenSections])); } catch {}
+      if (currentReport) renderChart(currentReport);
+    });
     $('spending-note').textContent = 'Amounts are net of refunds. Monthly actual averages use complete calendar months. * indicates partial statement coverage. Forecast monthly figures average the next 12 months, including scheduled annual bills. Wedding, inheritance, company funding and bank transfers have their own cashflow groups.';
     yearSelect.addEventListener('change', () => {
       selection = yearSelect.value;
@@ -300,5 +329,5 @@
     });
     return { render };
   }
-  return { summarize, coverage, create, sections, sectionFor, analysisSeries };
+  return { summarize, coverage, create, sections, sectionFor, analysisSeries, chartBreakdown };
 });

@@ -62,6 +62,23 @@ assert.equal(refundMonth.total.selected,60000);
 assert.equal(refundMonth.totals['2026'],split.totals['2026']);
 assert.equal(refundMonth.breakdown.find(s=>s.id==='daily').items.find(g=>g.label==='Transport').selected,-5000);
 
+// The chart filter changes its displayed sums and scale without changing annual or monthly reports.
+const allBars = S.chartBreakdown(result.months);
+assert.equal(allBars.max,65000);
+const visibleDaily = S.chartBreakdown(result.months, new Set(S.sections.filter(s=>s.id!=='daily').map(s=>s.id)));
+assert.deepEqual(visibleDaily.visible.map(s=>s.id),['daily']);
+assert.equal(visibleDaily.max,15000);
+assert.equal(visibleDaily.bars.find(m=>m.month==='2026-02').total,15000);
+assert.equal(visibleDaily.bars.find(m=>m.month==='2026-04').known,false);
+assert.equal(result.totals['2026'],127000);
+const emptyBars = S.chartBreakdown(result.months, new Set(S.sections.map(s=>s.id)));
+assert.equal(emptyBars.visible.length,0);
+assert.equal(emptyBars.max,1);
+assert.equal(emptyBars.bars.find(m=>m.known).total,0);
+const refundBar = S.chartBreakdown([{known:true, amounts:{daily:-1500,debt:1000}}], new Set(S.sections.filter(s=>!['daily','debt'].includes(s.id)).map(s=>s.id)));
+assert.equal(refundBar.bars[0].total,-500);
+assert.equal(refundBar.max,1000);
+
 console.log('PASS: annual household spending, expense groups, net refunds, partial months, project exclusion and forecast allowances.');
 
 // Analysis and Spending share the categories, including allowances under a
