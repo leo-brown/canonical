@@ -1941,9 +1941,71 @@ main {
 .loan-detail-dialog h2 {
   font-size: 29px;
 }
+.loan-heading-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-left: auto;
+}
+.loan-heading-payoff {
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.loan-heading-payoff strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 600;
+}
+@media (max-width: 500px) {
+  .loan-detail-dialog .dialog-heading { gap: 8px; }
+  .loan-heading-actions { gap: 4px; }
+  .loan-heading-payoff strong { font-size: 16px; }
+}
+/* The progress track is proportional; overlay labels stay readable even at 0% or 100%. */
+.tracked-loan-progress {
+  position: relative;
+  margin: 24px 0 0;
+}
+.tracked-loan-progress progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 64px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e7eee9;
+  color: #a8d6b8;
+}
+.tracked-loan-progress progress::-webkit-progress-bar { background: #e7eee9; }
+.tracked-loan-progress progress::-webkit-progress-value { background: #a8d6b8; }
+.tracked-loan-progress progress::-moz-progress-bar { background: #a8d6b8; }
+.tracked-loan-progress-labels {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: none;
+}
+.tracked-loan-progress-labels span:last-child { text-align: right; }
+.tracked-loan-progress-labels strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .loan-detail-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
   margin: 24px 0 22px;
 }
@@ -2969,6 +3031,28 @@ main {
 }
 .loans-table-scroll {
   margin: 0 0 24px;
+}
+.loan-table-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+}
+.loan-table-heading strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.loan-table-heading + .loans-table-scroll {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 .loans-table,
 .loan-offers-table {

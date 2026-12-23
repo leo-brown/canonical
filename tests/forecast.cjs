@@ -73,3 +73,28 @@ const returned=R.forecast(returnedLoan,{horizon:4,rules:{},manuals:[],groups:[]}
 assert.equal(returned.actualValues.get('financing')[0],0);
 assert.equal(returned.forecastValues.get('financing')[0],-2050);
 assert.equal(Analysis.financingPayments(returned).netValues[0],2050);
+
+// A recorded transfer may fund a different lender instalment. Estimate the
+// historical split from the latest balance and leave a fully returned payment at zero.
+const LoanDetails = require('../assets/js/financing/loan-details.js');
+const mortgageHistory = [
+  { date: '2025-03-01', amount: -1520 },
+  { date: '2025-03-01', amount: 1520 },
+  { date: '2025-02-01', amount: -1520 },
+  { date: '2025-01-01', amount: -1520 },
+];
+const recentPayments = LoanDetails.recentMortgageRepayments({
+  balance: 100000,
+  mortgage: { rate: 6, payment: 1500, funding_account: true },
+}, mortgageHistory, { rate: 6, payment: 1500 });
+assert.deepEqual(recentPayments.map(({payment, interest, principal, closing, cash, returned}) =>
+  [payment, interest, principal, closing, cash, returned]), [
+  [1500, 509.93, 990.07, 100995.02, 1520, false],
+  [1500, 504.98, 995.02, 100000, 1520, false],
+  [0, 0, 0, 100000, 0, true],
+]);
+const interestOnlyHistory = LoanDetails.recentMortgageRepayments({
+  balance: 40000,
+  mortgage: {rate: 3, payment: 100, repayment_style: 'interest_only'},
+}, [{date: '2025-05-01', amount: -100}], {rate: 3, payment: 100});
+assert.deepEqual(interestOnlyHistory.map(({interest, principal, closing}) => [interest, principal, closing]), [[100, 0, 40000]]);

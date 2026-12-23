@@ -230,6 +230,45 @@
       ending_balance: rows.at(-1)?.closing ?? openingBalance,
     };
   }
+  /** Reconstruct the recent instalment split backwards from the current balance.
+   *  The entered rates and lender instalments are estimates for historical months;
+   *  a reversed funding transfer must never be counted as principal repaid.
+   */
+  function recentMortgageRepayments(loan, history, terms, limit = 3) {
+    const mortgage = loan.mortgage;
+    if (!mortgage || mortgage.repayment_style === 'contractual_balance' || !Number.isFinite(loan.balance) || !Number.isFinite(mortgage.rate)) return null;
+    const months = new Map();
+    for (const event of history) {
+      if (!event.date) continue;
+      const month = event.date.slice(0, 7);
+      if (!months.has(month)) months.set(month, []);
+      months.get(month).push(event);
+    }
+    let closing = loan.balance;
+    const rows = [];
+    for (const events of [...months.values()].sort((a,b) => b[0].date.localeCompare(a[0].date))) {
+      const debit = events.find(event => event.amount < 0);
+      if (!debit) continue;
+      const cash = round(-sum(events, 'amount'));
+      const returned = cash <= 0;
+      const rate = mortgage.follow_on_rate != null && mortgage.rate_until && debit.date > mortgage.rate_until ? mortgage.follow_on_rate : mortgage.rate;
+      const lenderInstalment = rate === mortgage.rate ? mortgage.payment : terms?.payment || mortgage.payment;
+      const payment = returned ? 0 : mortgage.funding_account ? Math.min(cash, lenderInstalment) : cash;
+      let interest = 0, principal = 0;
+      if (payment > 0) {
+        if (mortgage.repayment_style === 'interest_only') interest = payment;
+        else {
+          const opening = round((closing + payment) / (1 + rate / 1200));
+          interest = round(opening * rate / 1200);
+          principal = round(payment - interest);
+        }
+      }
+      rows.push({ ...debit, payment, interest, principal, closing, cash, returned, estimated: payment > 0 });
+      closing = round(closing + principal);
+      if (rows.length === limit) break;
+    }
+    return rows.reverse();
+  }
   /** Match recorded instalments without inferring payments from elapsed dates. */
   function repaymentProgress(snapshot, model, agreement, agreements = []) {
     const cents = (value) => Math.round((value + Number.EPSILON) * 100);
@@ -331,5 +370,5 @@
     };
   }
 
-  return { build, rowId, repaymentProgress };
+  return { build, rowId, recentMortgageRepayments, repaymentProgress };
 });
