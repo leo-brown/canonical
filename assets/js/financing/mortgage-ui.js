@@ -13,9 +13,13 @@
         const terms = loan.mortgage;
         $('mortgage-terms-title').textContent = loan.name;
         const contractual = terms.repayment_style === 'contractual_balance';
-        form.elements.rate.parentElement.firstChild.textContent = contractual ? 'Contractual APR (%)' : 'Current annual rate (%)';
+        const taxArrears = terms.kind === 'tax_arrears';
+        form.elements.balance.parentElement.firstChild.textContent = taxArrears ? 'Instalment balance at reference date (£)' : 'Statement balance (£)';
+        form.elements.balance_as_of.parentElement.firstChild.textContent = taxArrears ? 'Balance reference date' : 'Statement date';
+        form.elements.principal.parentElement.firstChild.textContent = taxArrears ? 'Original instalment estimate (£)' : 'Original principal (£)';
+        form.elements.rate.parentElement.firstChild.textContent = taxArrears ? 'Additional interest rate modelled (%)' : contractual ? 'Contractual APR (%)' : 'Current annual rate (%)';
         form.elements.settled.parentElement.firstChild.textContent = contractual ? 'Instalments paid (£)' : 'Principal repaid (£)';
-        form.querySelector('.muted').textContent = contractual ? 'Use the latest lender statement to reset the contractual balance and date. Interest is included in the instalment balance.' : 'Use the latest lender statement to reset the balance and date. The forecast estimates the remaining term and reducing-balance interest from your entered terms.';
+        form.querySelector('.muted').textContent = taxArrears ? 'Update the estimated remaining instalment balance and its reference date when the HMRC repayment agreement is available.' : contractual ? 'Use the latest lender statement to reset the contractual balance and date. Interest is included in the instalment balance.' : 'Use the latest lender statement to reset the balance and date. The forecast estimates the remaining term and reducing-balance interest from your entered terms.';
         for (const field of form.elements) if (field.name) field.value = field.name === 'balance' ? terms.statement_balance : (terms[field.name] ?? '');
         const canRenew = !contractual && !terms.open_ended;
         const renewalFields = $('mortgage-renewal-fields');

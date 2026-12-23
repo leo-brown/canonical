@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 18
+RECONCILIATION_VERSION = 19
 
 
 # Map legacy category identifiers to the current catalogue before comparing or storing a decision.
@@ -17,7 +17,7 @@ def categories(state):
     result = {key: value for key, value in CATALOG.items() if 'alias_of' not in value}
     result.update((state.get('categories') or {}))
     for key, mortgage in (state.get('mortgages') or {}).items():
-        loan = mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears')
+        loan = mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears', 'tax_arrears')
         result[f'mortgage:{key}'] = {'label': f'{"Loan" if loan else "Mortgage"} — {mortgage["name"]}', 'root': 'financing',
                                     'spending_group': 'financing' if loan else 'mortgages'}
     result.update({f'salary:{key}': {'label': f'Salary — {name}', 'root': 'sales'}

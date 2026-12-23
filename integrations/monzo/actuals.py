@@ -338,7 +338,7 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         mortgage_id = category.split(':', 1)[1] if category.startswith('mortgage:') else None
         mortgage = mortgages.get(mortgage_id)
         reimbursement_id = reimbursements.get(category)
-        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'mortgages') if mortgage else 'financing' if reimbursement_id else 'salary' if salary_source else category
+        group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears', 'tax_arrears') else 'mortgages') if mortgage else 'financing' if reimbursement_id else 'salary' if salary_source else category
         # Create missing ancestors before the leaf category, preserving the existing leaf and payee IDs.
         parent_id = root
         for group in category_path(group_category, catalog):
@@ -398,8 +398,8 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
             matched = [row for row in all_rows if row['category'] == 'mortgage:' + key] + arrears_rows[key]
             loan, suggestion = mortgage_record(key, mortgage, matched, as_of)
             loans.append(loan)
-            parent = 'monzo:category:financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'monzo:category:mortgages'
-            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'Mortgages','kind':'group'})
+            parent = 'monzo:category:financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears', 'tax_arrears') else 'monzo:category:mortgages'
+            nodes.setdefault(parent, {'id':parent,'parent':'financing','label':'Financing movements' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears', 'tax_arrears') else 'Mortgages','kind':'group'})
             line = lines.setdefault(loan['line_id'], {'id':loan['line_id'],'parent':parent,'label':mortgage['name'],'kind':'line','category':'mortgage:'+key,'history':{},'transactions':0})
             line.update(loan_family=mortgage['name'], mortgage_id=key, suggestion=suggestion)
             repayment = mortgage.get('reimbursement') or {}

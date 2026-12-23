@@ -29,8 +29,16 @@ def match_mortgage(entry, label, bank_id, mortgages):
             continue
         payee = mortgage.get('match_payee')
         if payee:
-            if ' '.join(label.casefold().split()) == ' '.join(payee.casefold().split()):
-                matches.append(key)
+            if ' '.join(label.casefold().split()) != ' '.join(payee.casefold().split()):
+                continue
+            # Multiple obligations may share the same payee. Match a stable
+            # payment reference prefix or a specifically identified opening payment.
+            prefix = mortgage.get('match_reference_prefix')
+            initial_ids = mortgage.get('match_transaction_ids') or []
+            if prefix or initial_ids:
+                if entry.get('id') not in initial_ids and not (prefix and any(str(ref or '').strip().startswith(prefix) for ref in references)):
+                    continue
+            matches.append(key)
         else:
             number = re.sub(r'[^0-9]', '', mortgage.get('account_number', ''))
             if len(number) == 8 and any(number in ref for ref in digits):
@@ -127,7 +135,7 @@ def mortgage_record(key, mortgage, rows, as_of):
             balance = max(0, balance - paid + interest)
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
-    term = 600 if open_ended else remaining_term(current, rate, mortgage['payment']) if mortgage.get('kind') == 'utility_arrears' else max(1, initial_term - len(after))
+    term = 600 if open_ended else remaining_term(current, rate, mortgage['payment']) if mortgage.get('kind') in ('utility_arrears', 'tax_arrears') else max(1, initial_term - len(after))
     if not open_ended:
         term = lender_term_at(mortgage, as_of) or term
     planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
@@ -141,7 +149,7 @@ def mortgage_record(key, mortgage, rows, as_of):
             renewal = None
     else:
         renewal = None
-    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason','lender_term','annual_statement','early_repayment_quote')}
+    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason','lender_term','annual_statement','early_repayment_quote','payment_plan_start','payment_plan_end')}
     safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=(bool(after) or pending_applied) and not interest_only, remaining_term=None if open_ended else term, lender_history=[row for row in lender_history if row['date'] <= as_of], lender_payment_after_balance=pending if pending_applied else None, planned_renewal=renewal)
     quote = mortgage.get('early_repayment_quote') or {}
     if quote.get('ends_on') and quote['ends_on'] == mortgage.get('rate_until') and as_of >= quote['ends_on']:

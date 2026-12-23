@@ -24,7 +24,7 @@ function cf_reconciliation_catalog(array $state): array
     $catalog = array_filter(cf_reconciliation_base_catalog(), fn($entry) => !isset($entry['alias_of']));
     foreach ($state['categories'] as $key => $category) $catalog[$key] = $category;
     foreach ($state['mortgages'] as $key => $mortgage) {
-        $loan = in_array($mortgage['kind'] ?? '', ['family_loan', 'personal_loan', 'utility_arrears'], true);
+        $loan = in_array($mortgage['kind'] ?? '', ['family_loan', 'personal_loan', 'utility_arrears', 'tax_arrears'], true);
         $catalog['mortgage:' . $key] = ['label' => ($loan ? 'Loan — ' : 'Mortgage — ') . $mortgage['name'], 'root' => 'financing', 'spending_group' => $loan ? 'financing' : 'mortgages'];
     }
     foreach ($state['salary_sources'] as $key => $name) $catalog['salary:' . $key] = ['label' => 'Salary — ' . $name, 'root' => 'sales'];

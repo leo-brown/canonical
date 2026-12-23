@@ -258,6 +258,32 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(nodes['monzo:mortgage:upper']['suggestion']['loan']['follow_on_rate'],8.24)
         self.assertTrue(all(r['reconciliation_rule_kind']=='mortgage' for r in ledger['accounts'][0]['rows']['2025-01']))
 
+    def test_separate_tax_arrears_plans_match_reference_prefix_and_opening_payment(self):
+        def payment(id, date, reference, amount=-10000):
+            return {**tx(id, amount, 'tax', 'Example tax authority'), 'created':date+'T12:00:00Z', 'notes':reference}
+        bank = account('acc_joint', 'Joint', 100000,
+                       payment('opening-a','2025-01-10',''), payment('opening-b','2025-01-12',''),
+                       payment('later-a','2025-02-10','111222333'), payment('later-b','2025-02-12','444555666'),
+                       payment('unrelated-tax','2025-02-14','999000111',-60000))
+        common = {'kind':'tax_arrears','lender':'Example tax authority','match_payee':'Example tax authority',
+                  'rate':0,'payment':100,'cash_payment':100,'payment_day':10,'funding_account':False,
+                  'repayment_style':'contractual_balance','balance_as_of':'2025-01-01'}
+        state = {'mortgages':{
+            'a':{**common,'name':'Plan A','balance':300,'principal':300,'match_reference_prefix':'111222','match_transaction_ids':['opening-a']},
+            'b':{**common,'name':'Plan B','balance':400,'principal':400,'payment_day':12,'match_reference_prefix':'444555','match_transaction_ids':['opening-b']}}}
+        before,_ = actuals.build([bank],'2025-02-20','2025-02-20T12:00:00Z')
+        snapshot,ledger = actuals.build([bank],'2025-02-20','2025-02-20T12:00:00Z',reconciliation=state)
+        self.assertEqual(snapshot['cash_history'],before['cash_history'])
+        self.assertEqual({loan['name']:loan['balance'] for loan in snapshot['loans']},{'Plan A':100,'Plan B':200})
+        lines = {n['id']:n for n in snapshot['nodes']}
+        for key,term in [('a',1),('b',2)]:
+            line=lines['monzo:mortgage:'+key]
+            self.assertEqual(line['history'],{'2025-01':-100,'2025-02':-100})
+            self.assertEqual(line['parent'],'monzo:category:financing')
+            self.assertEqual(line['suggestion']['loan']['term'],term)
+        feb=ledger['accounts'][0]['rows']['2025-02']
+        self.assertEqual({row['source_id']:row['category'] for row in feb}, {'later-a':'mortgage:a','later-b':'mortgage:b','unrelated-tax':'tax'})
+
     def test_returned_mortgage_payment_remains_due_in_current_month(self):
         debit = tx('payment', -10000, 'transfers', 'Example funding account')
         returned = {**tx('return', 10000, 'transfers', 'Example funding account'), 'notes': 'Return of payment'}
