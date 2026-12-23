@@ -31,7 +31,19 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
-function categoryName(key) { return current.categories[key]?.label || key.replaceAll('_',' '); }
+function categoryPath(key, categories) {
+  const path = [key];
+  const root = categories[key]?.root;
+  while (categories[path.at(-1)]?.parent_category) {
+    const parent = categories[path.at(-1)].parent_category;
+    if (!categories[parent] || categories[parent].root !== root || path.includes(parent)) return [key];
+    path.push(parent);
+  }
+  return path.reverse();
+}
+function categoryName(key, categories = current.categories) {
+  return categoryPath(key, categories).map(id => categories[id]?.label || id.replaceAll('_',' ')).join(' / ');
+}
 function categoryOptions(categories) {
   const spending = root.CanonicalHouseholdSpending;
   const groups = [
@@ -39,10 +51,11 @@ function categoryOptions(categories) {
     {id:'projects',label:'Projects'}, {id:'transfers',label:'Transfers and other movements'},
   ];
   const grouped = new Map(groups.map(group => [group.id, []]));
-  const sorted = Object.entries(categories).sort((a,b) => a[1].label.localeCompare(b[1].label));
-  for (const [key, value] of sorted) {
-    const group = value.project ? 'projects' : value.root === 'sales' ? 'income' : value.spending_group || spending.sectionFor(value.root,key) || 'transfers';
-    grouped.get(group).push([key,value.label]);
+  const sorted = Object.keys(categories).map(key => ({key, label:categoryName(key, categories), top:categoryPath(key, categories)[0]})).sort((a,b) => a.label.localeCompare(b.label));
+  for (const {key, label, top} of sorted) {
+    const value = categories[key];
+    const group = value.project ? 'projects' : value.root === 'sales' ? 'income' : value.spending_group || spending.sectionFor(value.root,top) || 'transfers';
+    grouped.get(group).push([key,label]);
   }
   function build(allowSalary) {
     const fragment = document.createDocumentFragment();
@@ -57,6 +70,20 @@ function categoryOptions(categories) {
     return fragment;
   }
   return {in:build(true),out:build(false)};
+}
+
+function renderCategoryParents() {
+  const type = $('reconcile-category-type').value;
+  const field = $('reconcile-category-parent-field');
+  const select = $('reconcile-category-parent');
+  const previous = select.value;
+  const canNest = !['salary','project','other'].includes(type);
+  field.hidden = !canNest;
+  select.disabled = !canNest;
+  const categories = current?.categories || {};
+  const eligible = canNest ? Object.entries(categories).filter(([key, value]) => value.root === type && !value.project && !key.startsWith('salary:') && !key.startsWith('mortgage:')) : [];
+  select.replaceChildren(new Option('No parent category',''), ...eligible.map(([key]) => new Option(categoryName(key,categories),key)).sort((a,b)=>a.text.localeCompare(b.text)));
+  if ([...select.options].some(option=>option.value===previous)) select.value=previous;
 }
 let options;
 function categorySelect(row) {
@@ -101,6 +128,7 @@ function render(data) {
   bank.replaceChildren(new Option('All accounts','all'),...data.accounts.map(a=>new Option(a.name,a.id)));
   if([...bank.options].some(option=>option.value===value)) bank.value=value;
   options=categoryOptions(data.categories);
+  renderCategoryParents();
   const filter=$('reconcile-filter-category');
   filter.replaceChildren(new Option('All categories',''),options.in.cloneNode(true));
   if([...filter.options].some(option=>option.value===desiredCategory)) filter.value=desiredCategory;
@@ -175,7 +203,8 @@ $('reconcile-confirm-page').onclick=()=>{
   const changes=[...rowControls.values()].filter(({row,select})=>row.status==='pending'&&!row.attention&&select.value!=='general').map(({row,select,remember})=>({id:row.id,category:select.value,remember:remember.checked,remember_scope:row.rule_kind==='reference'?'reference':row.can_remember_account?'counterparty':'payee'}));
   if(changes.length) saveChanges(changes);
 };
-$('reconcile-category-form').onsubmit=event=>{event.preventDefault();const type=$('reconcile-category-type').value;saveChanges([],type==='salary'?'add_salary':'add_category',{name:$('reconcile-category-name').value,root:type});};
+$('reconcile-category-type').onchange=renderCategoryParents;
+$('reconcile-category-form').onsubmit=event=>{event.preventDefault();const type=$('reconcile-category-type').value;saveChanges([],type==='salary'?'add_salary':'add_category',{name:$('reconcile-category-name').value,root:type,parent_category:$('reconcile-category-parent').disabled?'':$('reconcile-category-parent').value});};
 return { render(snapshot) {
   const stamp = snapshot?.import_completed_at || snapshot?.as_of;
   if (!current || loadedImport !== stamp) {loadedImport = stamp; load();}

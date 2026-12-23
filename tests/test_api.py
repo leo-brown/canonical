@@ -189,6 +189,7 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(self.request('monzo-reconciliation',{'action':'add_category','revision':3,'name':'Self care','root':'cogs'})[0],422)
         _, page=self.request('monzo-reconciliation',{'action':'list','month':'2026-01','status':'all'})
         self.assertEqual(page['count'],0)
+
         # A precise bank-account rule takes precedence over a broader payer-name rule.
         # Exercise it through the same API using a synthetic account identity.
         index=json.loads((self.work/'data/ledger-index.json').read_text())
@@ -214,6 +215,38 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(saved['account_number'],'12345678')
 
 
+
+    def test_create_subcategory_and_filter_parent_transactions(self):
+        import hashlib
+        import ledger
+        config_file = self.work/'config.json'
+        config = json.loads(config_file.read_text())
+        config['modules']['monzo']['enabled'] = True
+        config_file.write_text(json.dumps(config))
+        rows = [
+            {'id':'coat','date':'2025-01-02','created':'2025-01-02T08:00:00Z','amount':-50,'description':'Example Clothing','category':'clothes','base_category':'clothes','reconciliation_payee':'coat','reconciliation_account_payee':'personal-coat'},
+            {'id':'misc','date':'2025-01-03','created':'2025-01-03T08:00:00Z','amount':-25,'description':'Example Market','category':'shopping','base_category':'shopping','reconciliation_payee':'misc','reconciliation_account_payee':'personal-misc'},
+        ]
+        ledger.publish_ledger(self.work/'data', {'as_of':'2025-01-20','xero_updated':'2025-01-20T12:00:00Z','provider':'monzo','reconciliation_revision':0,
+              'accounts':[{'id':'acc_personal','name':'Personal','current':True,'balance':25,'opening':100,'key':hashlib.sha256(b'personal').hexdigest()[:24],
+                           'months':{'2025-01':{'count':2,'opening':100,'closing':25,'amount':-75}},'rows':{'2025-01':rows}}]})
+        payload = {'action':'add_category','revision':0,'name':'Shoes','root':'cogs','parent_category':'clothes'}
+        self.assertEqual(self.request('monzo-reconciliation',{**payload,'root':'operating'})[0],422)
+        status, result = self.request('monzo-reconciliation',payload)
+        self.assertEqual(status,200,result)
+        _, page = self.request('monzo-reconciliation',{'action':'list','status':'all'})
+        shoes = next(key for key, value in page['categories'].items() if value['label']=='Shoes')
+        self.assertEqual(page['categories'][shoes]['parent_category'],'clothes')
+        status, result = self.request('monzo-reconciliation',{'action':'save','revision':1,'changes':[{'id':'coat','category':shoes}]})
+        self.assertEqual(status,200,result)
+        _, parent = self.request('monzo-reconciliation',{'action':'list','status':'all','category':'shopping'})
+        self.assertEqual(parent['count'],2)
+        self.assertEqual(parent['amount_out'],75)
+        _, child = self.request('monzo-reconciliation',{'action':'list','status':'all','category':'clothes'})
+        self.assertEqual(child['count'],1)
+        self.assertEqual(child['rows'][0]['category'],shoes)
+        _, search = self.request('monzo-reconciliation',{'action':'list','status':'all','search':'Shopping / Clothes / Shoes'})
+        self.assertEqual(search['count'],1)
 
     def test_monzo_settings_reports_opening_date_and_precise_coverage(self):
         state = self.work/'data'

@@ -43,25 +43,34 @@
   }
 
   function ancestry(node, map) {
-    let parent = node, topGroup = node;
+    let parent = node;
+    const path = [];
     while (parent.parent && map.has(parent.parent)) {
-      topGroup = parent;
+      path.unshift(parent);
       parent = map.get(parent.parent);
     }
-    return { root: parent.id, group: topGroup };
+    return { root: parent.id, path };
   }
 
   function spendingCategory(node, source, catalog = source) {
-    const { root, group } = ancestry(node, source);
+    const { root, path } = ancestry(node, source);
     // An allowance is a forecast of its original category, even when the
     // cashflow model puts the manual line under a separate budget heading.
     const allowance = node.id.startsWith(allowancePrefix) ? node.id.slice(allowancePrefix.length) : null;
-    const key = allowance ? categoryPrefix + allowance : group.id;
-    const section = sectionFor(root, allowance || key.replace(/^monzo:category:/, ''));
+    let groups = path.filter(entry => entry.kind === 'group');
+    if (allowance) {
+      const key = categoryPrefix + allowance;
+      const lookup = catalog.has(key) ? catalog : source;
+      const category = lookup.get(key);
+      const ancestors = category && ancestry(category, lookup);
+      groups = ancestors?.root === root ? ancestors.path : [{ id: key, label: category?.label || node.label.replace(/ — variable allowance$/, '') }];
+    }
+    if (!groups.length) groups = [node];
+    const section = sectionFor(root, groups[0].id.replace(/^monzo:category:/, ''));
     if (!section) return null;
-    const category = allowance && catalog.get(key);
-    const label = category?.label || (allowance ? node.label.replace(/ — variable allowance$/, '') : group.label);
-    return { key, label, section, root };
+    const categories = groups.map((group, i) => ({ key: group.id, label: group.label, section, root,
+      parentKey: i ? groups[i - 1].id : null, pathLabel: groups.slice(0, i + 1).map(entry => entry.label).join(' / ') }));
+    return { ...categories.at(-1), path: categories };
   }
 
   // A linked repayment receipt belongs to the same financing group as the loan it reimburses.
@@ -77,14 +86,14 @@
     const totals = new Map(sections.map(section => [section.id, Array(length).fill(0)]));
     const components = new Map();
     function add(category, amounts) {
-      if (!components.has(category.key)) {
-        components.set(category.key, { ...category, values: Array(length).fill(0) });
-      }
-      const component = components.get(category.key).values;
+      const members = (category.path || [category]).map(member => {
+        if (!components.has(member.key)) components.set(member.key, { ...member, label: member.pathLabel || member.label, values: Array(length).fill(0) });
+        return components.get(member.key).values;
+      });
       const total = totals.get(category.section);
       for (let i = 0; i < length; i++) {
         const value = amounts[i];
-        component[i] = component[i] === null || value === null ? null : component[i] + value;
+        for (const component of members) component[i] = component[i] === null || value === null ? null : component[i] + value;
         total[i] = total[i] === null || value === null ? null : total[i] + value;
       }
     }
@@ -149,37 +158,38 @@
     const map = new Map((snapshot.nodes || []).map(n => [n.id, n]));
     const groups = new Map();
 
-    function groupFor(node, source) {
+    function groupsFor(node, source) {
       const category = spendingCategory(node, source, map);
-      if (!category) return null;
-      const { key, label, section } = category;
-      if (groups.has(key)) return groups.get(key);
-      const entry = { id: key, label, section, monthly: {}, forecast: 0, remaining: 0, payees: new Map(), forecastPayees: new Map() };
-      groups.set(key, entry);
-      return entry;
+      if (!category) return [];
+      return category.path.map(({ key, label, section, parentKey }) => {
+        if (!groups.has(key)) groups.set(key, { id: key, label, section, parentKey, monthly: {}, forecast: 0, remaining: 0, payees: new Map(), forecastPayees: new Map() });
+        return groups.get(key);
+      });
     }
 
     for (const node of map.values()) {
       if (node.kind !== 'line') continue;
-      const group = groupFor(node, map);
-      if (!group) continue;
+      const categories = groupsFor(node, map);
       for (const [m, amount] of Object.entries(node.history || {})) {
         if (!comparisonMonths.has(m)) continue;
         const value = -cents(amount);
-        group.monthly[m] = byMonth(group.monthly, m) + value;
-        if (detailMonths.has(m)) group.payees.set(node.label, (group.payees.get(node.label) || 0) + value);
+        for (const group of categories) {
+          group.monthly[m] = byMonth(group.monthly, m) + value;
+          if (detailMonths.has(m)) group.payees.set(node.label, (group.payees.get(node.label) || 0) + value);
+        }
       }
     }
     if (forecast) {
       for (const node of forecast.map.values()) {
         if (node.kind !== 'line') continue;
-        const group = groupFor(node, forecast.map);
-        if (!group) continue;
+        const categories = groupsFor(node, forecast.map);
+        if (!categories.length) continue;
         const values = forecast.values.get(node.id) || [];
-        group.forecast += sum(forecastMonths.map(m => -cents(values[m.index])));
-        if (projectedMonth) {
-          // Recorded spending is already in monthly history. Add only the modelled remainder.
-          const remaining = -cents(forecast.forecastValues.get(node.id)?.[currentIndex]);
+        const future = sum(forecastMonths.map(m => -cents(values[m.index])));
+        // Recorded spending is already in monthly history. Add only the modelled remainder.
+        const remaining = projectedMonth ? -cents(forecast.forecastValues.get(node.id)?.[currentIndex]) : 0;
+        for (const group of categories) {
+          group.forecast += future;
           group.remaining += remaining;
           if (includesProjection && remaining) group.forecastPayees.set(node.label, (group.forecastPayees.get(node.label) || 0) + remaining);
         }
@@ -198,7 +208,20 @@
       selected: month ? shownMonth(group, month) : groupTotal(group, period.months) + (includesProjection ? group.remaining : 0),
       payees: payeeList(group.payees),
       forecastPayees: payeeList(group.forecastPayees),
-    })).filter(g => Object.values(g.monthly).some(v => v !== 0) || g.forecast !== 0 || g.remaining !== 0 || g.payees.length);
+    }));
+    // A parent total already includes each descendant. Keep children for display, but never sum them again.
+    const children = new Map(), sectionRoots = new Map();
+    for (const group of selectedGroups) {
+      const target = group.parentKey ? children : sectionRoots;
+      const key = group.parentKey || group.section;
+      if (!target.has(key)) target.set(key, []);
+      target.get(key).push(group);
+    }
+    function categoryTree(items) {
+      return items.map(group => ({ ...group, children: categoryTree(children.get(group.id) || []) }))
+        .filter(group => group.children.length || Object.values(group.monthly).some(v => v !== 0) || group.forecast !== 0 || group.remaining !== 0 || group.payees.length)
+        .sort((a, b) => Math.abs(b.selected) - Math.abs(a.selected) || a.label.localeCompare(b.label));
+    }
 
     function aggregate(items) {
       return {
@@ -211,8 +234,7 @@
       };
     }
     const breakdown = sections.map(section => {
-      const items = selectedGroups.filter(g => g.section === section.id)
-        .sort((a, b) => Math.abs(b.selected) - Math.abs(a.selected) || a.label.localeCompare(b.label));
+      const items = categoryTree(sectionRoots.get(section.id) || []);
       return { ...section, ...aggregate(items), items };
     });
     const availableMonths = new Set(period.months);
@@ -313,10 +335,14 @@
         const link = data.month && category ? `<a class="spending-reconcile-link" href="?${esc(new URLSearchParams({ view: 'reconcile', month: data.month, category, status: 'all' }).toString())}">View transactions</a>` : '';
         return `<details data-transient><summary>${esc(g.label)}</summary>${link}<div class="spending-payees">${remaining ? '<p class="spending-payee-heading">Recorded payments</p>' : ''}${payees}${remaining}</div></details>`;
       }
+      function categoryRows(group, depth = 0) {
+        const nested = group.children.map(child => categoryRows(child, depth + 1)).join('');
+        if (data.month && !group.selected && !group.payees.length && !group.forecast && !group.average && !nested) return '';
+        return `<tr class="spending-category${depth ? ' spending-subcategory' : ''}" data-category-depth="${depth}"><th scope="row">${categoryDetails(group)}</th>${cells(group)}</tr>${nested}`;
+      }
       $('spending-year-body').innerHTML = data.breakdown.map(section => {
         const heading = `<tr class="spending-group-total"><th scope="row">${esc(section.label)}</th>${cells(section)}</tr>`;
-        const items = section.items.filter(g => !data.month || g.selected || g.payees.length || g.forecast || g.average);
-        return heading + items.map(g => `<tr class="spending-category"><th scope="row">${categoryDetails(g)}</th>${cells(g)}</tr>`).join('');
+        return heading + section.items.map(group => categoryRows(group)).join('');
       }).join('') + `<tr class="spending-grand-total"><th scope="row">Total outgoings</th>${cells(data.total)}</tr>`;
     }
 

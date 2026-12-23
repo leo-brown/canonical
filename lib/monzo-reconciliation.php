@@ -31,6 +31,18 @@ function cf_reconciliation_catalog(array $state): array
     return $catalog;
 }
 
+/** Category paths share a cashflow root; malformed private hierarchies stay flat. */
+function cf_reconciliation_category_path(string $category, array $catalog): array
+{
+    $root = $catalog[$category]['root'] ?? null;
+    $path = [$category];
+    while ($parent = ($catalog[end($path)]['parent_category'] ?? null)) {
+        if (!is_string($parent) || !isset($catalog[$parent]) || $catalog[$parent]['root'] !== $root || in_array($parent, $path, true)) return [$category];
+        $path[] = $parent;
+    }
+    return array_reverse($path);
+}
+
 function cf_reconciliation_index(): array
 {
     if (!(cf_modules()['monzo']['enabled'] ?? false)) cf_json(['error' => 'Enable Monzo in Settings to reconcile transactions.'], 409);
@@ -186,10 +198,14 @@ function cf_reconciliation_list(array $input): array
             $projects[$effective][$row['amount'] > 0 ? 'in' : 'out'] += (int) round(abs($row['amount']) * 100);
             $projects[$effective]['count']++;
         }
-        if ($category_filter !== '' && $effective !== $category_filter) continue;
+        if ($category_filter !== '' && !in_array($category_filter, cf_reconciliation_category_path($effective, $catalog), true)) continue;
         if (($direction === 'in' && $row['amount'] <= 0) || ($direction === 'out' && $row['amount'] >= 0)) continue;
         $group = in_array($assignment['status'], ['confirmed', 'rule'], true) ? 'reviewed' : $assignment['status'];
-        if ($search !== '' && !cf_ledger_matches($row, trim($search)) && !cf_reconciliation_contains($catalog[$assignment['category']]['label'] ?? $assignment['category'], trim($search))) continue;
+        if ($search !== '' && !cf_ledger_matches($row, trim($search))) {
+            $category_path = cf_reconciliation_category_path($assignment['category'], $catalog);
+            $label = implode(' / ', array_map(fn($key) => $catalog[$key]['label'] ?? $key, $category_path));
+            if (!cf_reconciliation_contains($label, trim($search))) continue;
+        }
         $counts[$group]++;
         $attention = cf_reconciliation_attention($row, $assignment, $state);
         if ($attention !== '') $counts['attention']++;
@@ -276,15 +292,18 @@ function cf_reconciliation_save(array $input): array
         } elseif ($action === 'add_category' || $action === 'add_salary') {
             $name = trim(is_string($input['name'] ?? null) ? $input['name'] : '');
             if ($name === '' || strlen($name) > 100) cf_json(['error' => 'Enter a name of up to 100 characters.'], 422);
-            $key = substr(hash('sha256', strtolower($name)), 0, 20);
             $label = $action === 'add_salary' ? 'Salary — ' . $name : $name;
-            foreach (cf_reconciliation_catalog($state) as $existing) if (strcasecmp(trim($existing['label']), $label) === 0) cf_json(['error' => 'This category already exists. Choose it from the category list.'], 422);
-            if ($action === 'add_salary') $state['salary_sources'][$key] = $name;
-            else {
-                $root = $input['root'] ?? '';
+            $root = $input['root'] ?? '';
+            $catalog = cf_reconciliation_catalog($state);
+            $parent = $action === 'add_category' ? ($input['parent_category'] ?? '') : '';
+            if ($action === 'add_category') {
                 if (!in_array($root, ['sales','cogs','operating','people_tax','capex','financing','other','project'], true)) cf_json(['error' => 'Choose a category type.'], 422);
-                $state['categories']['custom_' . $key] = ['label' => $name, 'root' => $root === 'project' ? 'other' : $root, 'project' => $root === 'project'];
+                if (!is_string($parent) || ($parent !== '' && (!isset($catalog[$parent]) || $root !== $catalog[$parent]['root'] || $root === 'other' || !empty($catalog[$parent]['project']) || strpos($parent, 'salary:') === 0 || strpos($parent, 'mortgage:') === 0))) cf_json(['error' => 'Choose a parent category of the same spending type.'], 422);
             }
+            foreach ($catalog as $existing) if (strcasecmp(trim($existing['label']), $label) === 0 && ($existing['parent_category'] ?? '') === $parent) cf_json(['error' => 'This category already exists. Choose it from the category list.'], 422);
+            $key = substr(hash('sha256', ($parent !== '' ? $parent . "\0" : '') . strtolower($name)), 0, 20);
+            if ($action === 'add_salary') $state['salary_sources'][$key] = $name;
+            else $state['categories']['custom_' . $key] = ['label' => $name, 'root' => $root === 'project' ? 'other' : $root, 'project' => $root === 'project'] + ($parent !== '' ? ['parent_category' => $parent] : []);
         } else {
             $changes = $input['changes'] ?? [];
             if (!is_array($changes) || !$changes || count($changes) > 50) cf_json(['error' => 'Choose up to 50 transactions to reconcile.'], 422);

@@ -12,7 +12,7 @@ from .api import timestamp
 LONDON = ZoneInfo('Europe/London')
 from .mortgages import match_mortgage, mortgage_record
 from .statements import include_statements
-from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, classify, counterparty_account_key
+from .reconciliation import CATALOG, RECONCILIATION_VERSION, canonical_category, categories, category_info, category_path, classify, counterparty_account_key
 
 CATEGORY_ROOT = {key: value['root'] for key, value in CATALOG.items()}
 
@@ -339,10 +339,12 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         mortgage = mortgages.get(mortgage_id)
         reimbursement_id = reimbursements.get(category)
         group_category = ('financing' if mortgage.get('kind') in ('family_loan', 'personal_loan', 'utility_arrears') else 'mortgages') if mortgage else 'financing' if reimbursement_id else 'salary' if salary_source else category
-        group_id = 'monzo:category:' + group_category
-        nodes.setdefault(group_id, {
-            'id': group_id, 'parent': root, 'label': category_info(group_category, catalog)['label'], 'kind': 'group',
-        })
+        # Create missing ancestors before the leaf category, preserving the existing leaf and payee IDs.
+        parent_id = root
+        for group in category_path(group_category, catalog):
+            group_id = 'monzo:category:' + group
+            nodes.setdefault(group_id, {'id': group_id, 'parent': parent_id, 'label': category_info(group, catalog)['label'], 'kind': 'group'})
+            parent_id = group_id
         legacy = (row['bank_id'], row['monzo_category'], row['description'].casefold())
         primary = min(legacy_categories[legacy])
         line_id = 'monzo:item:' + (ident(*legacy) if category == primary else ident(*legacy, category))
@@ -382,7 +384,9 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         line['transactions'] = len(dates[key])
         line['last_seen'] = max(dates[key])
         line['suggestion'] = infer(history, dates[key], as_of)
-        root = nodes[line['parent']]['parent']
+        root = line['parent']
+        while nodes[root].get('parent'):
+            root = nodes[root]['parent']
         if root == 'other':
             line['suggestion'].update(frequency='excluded', base=0, confidence='Transfer: no automatic spending forecast')
         elif root in variable_roots and ' '.join(line['label'].casefold().split()) not in fixed_payees:

@@ -139,3 +139,34 @@ assert.deepEqual(get('financing').values,[500,null]);
 assert.deepEqual(get('mortgages').values,[200,300]);
 assert.deepEqual(get('tax').values,[1400,1400]);
 assert.deepEqual(analysis.withoutPropertyWorks,[2960,null]);
+
+// A subcategory contributes to its parent and the section once, including its forecast allowance.
+const nestedSnapshot={as_of:'2026-02-10',months:['2026-01','2026-02'],nodes:[
+  {id:'cogs',kind:'group',parent:null,label:'Everyday'},
+  {id:'monzo:category:shopping',kind:'group',parent:'cogs',label:'Shopping'},
+  {id:'monzo:category:clothes',kind:'group',parent:'monzo:category:shopping',label:'Clothes'},
+  {id:'retail',kind:'line',parent:'monzo:category:shopping',label:'Misc shopping',history:{'2026-01':-100}},
+  {id:'clothing',kind:'line',parent:'monzo:category:clothes',label:'Example clothing',history:{'2026-01':-60}},
+  {id:'clothing-refund',kind:'line',parent:'monzo:category:clothes',label:'Example clothing',history:{'2026-01':10}},
+]};
+const nestedMap=new Map([...nestedSnapshot.nodes,
+  {id:'budget',kind:'group',parent:'cogs',label:'Variable allowances'},
+  {id:'manual:household-budget:shopping',kind:'line',parent:'budget',label:'Shopping allowance'},
+  {id:'manual:household-budget:clothes',kind:'line',parent:'budget',label:'Clothes allowance'},
+].map(n=>[n.id,n]));
+const nestedForecast={months:['2026-03'],map:nestedMap,values:new Map([['manual:household-budget:shopping',[-100]],['manual:household-budget:clothes',[-40]]])};
+const nestedReport=S.summarize(nestedSnapshot,nestedForecast,'2026','2026-01');
+const shopping=nestedReport.breakdown.find(s=>s.id==='daily').items.find(g=>g.label==='Shopping');
+assert.equal(shopping.selected,15000);
+assert.equal(shopping.forecast,14000);
+assert.equal(shopping.children[0].label,'Clothes');
+assert.equal(shopping.children[0].selected,5000);
+assert.equal(shopping.children[0].forecast,4000);
+assert.equal(nestedReport.total.selected,15000);
+assert.equal(nestedReport.months[0].amounts.daily,15000);
+assert.equal(nestedReport.forecast,14000);
+const nestedAnalysis=S.analysisSeries(nestedForecast,[0],[0]);
+const daily=nestedAnalysis.sections.find(s=>s.id==='daily');
+assert.deepEqual(daily.values,[140]);
+assert.deepEqual(daily.components.find(c=>c.label==='Shopping').values,[140]);
+assert.deepEqual(daily.components.find(c=>c.label==='Shopping / Clothes').values,[40]);

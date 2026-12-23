@@ -51,6 +51,9 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-group-total { font-weight:700; background:#f0f5f0; }
 .spending-grand-total { background:var(--ink); color:white; font-weight:700; }
 .spending-category th { font-weight:400; padding-left:22px; }
+.spending-subcategory th { padding-left:40px; }
+.spending-subcategory[data-category-depth="2"] th { padding-left:56px; }
+.spending-subcategory[data-category-depth="3"] th { padding-left:72px; }
 .spending-category td { vertical-align:top; }
 .spending-category summary { cursor:pointer; font-weight:500; }
 .spending-payees { padding:8px 0 0 14px; font-size:12px; color:var(--muted); max-height:280px; overflow:auto; }

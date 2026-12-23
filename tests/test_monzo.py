@@ -121,6 +121,23 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(lines['Example shop']['history']['2025-01'], -10)
         self.assertNotEqual(lines['Example bill']['suggestion']['confidence'], 'Variable purchases are planned through the household category allowance')
 
+    def test_nested_categories_preserve_cash_history_and_variable_policy(self):
+        bank = account('acc_a', 'Personal', 50000, tx('clothes', -5000, 'shopping', 'Example clothing'),
+                       tx('refund', 1000, 'shopping', 'Example clothing'), tx('other', -2000, 'shopping', 'Example shop'))
+        state = {'transactions': {'Monzo:acc_a:clothes':'clothes', 'Monzo:acc_a:refund':'clothes'},
+                 'household_forecast_policy': {'variable_roots':['cogs'], 'fixed_payees':[]}}
+        before, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation=state)
+        nodes = {n['id']: n for n in snapshot['nodes']}
+        self.assertEqual(nodes['monzo:category:shopping']['parent'], 'cogs')
+        self.assertEqual(nodes['monzo:category:clothes']['parent'], 'monzo:category:shopping')
+        line = next(n for n in snapshot['nodes'] if n.get('label') == 'Example clothing')
+        self.assertEqual(line['parent'], 'monzo:category:clothes')
+        self.assertEqual(line['history']['2025-01'], -40)
+        self.assertEqual(line['suggestion']['frequency'], 'excluded')
+        self.assertEqual(snapshot['cash_history'], before['cash_history'])
+        self.assertEqual(len(ledger['accounts'][0]['rows']['2025-01']), 3)
+
     def test_statement_income_split_preserves_one_bank_receipt(self):
         bank = account('acc_a', 'Personal', 350000, tx('receipt', 350000, 'income', 'Example clearing account'))
         source_a, source_b = 'salary:company-a', 'salary:company-b'

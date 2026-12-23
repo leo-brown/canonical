@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 17
+RECONCILIATION_VERSION = 18
 
 
 # Map legacy category identifiers to the current catalogue before comparing or storing a decision.
@@ -27,6 +27,19 @@ def categories(state):
 
 def category_info(category, catalog):
     return catalog.get(canonical_category(category), {'label': category.replace('_', ' ').capitalize(), 'root': 'operating'})
+
+
+def category_path(category, catalog):
+    """Return the root-most category through its child, with a safe flat fallback."""
+    root = category_info(category, catalog)['root']
+    path = [category]
+    while True:
+        parent = category_info(path[-1], catalog).get('parent_category')
+        if not parent:
+            return list(reversed(path))
+        if not isinstance(parent, str) or parent not in catalog or catalog[parent]['root'] != root or parent in path:
+            return [category]
+        path.append(parent)
 
 
 def payee_keys(row):
