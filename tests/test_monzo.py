@@ -100,6 +100,19 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(loan['balance'],98800)
         self.assertFalse(loan['mortgage']['balance_estimated'])
 
+    def test_contractual_instalment_count_changes_only_when_payment_is_recorded(self):
+        from integrations.monzo.mortgages import mortgage_record
+        terms = {'name':'Example instalment plan','lender':'Example lender','kind':'personal_loan',
+                 'balance':100.03,'principal':125.03,'settled':25,'balance_as_of':'2025-01-20',
+                 'rate':0,'payment':25,'cash_payment':25,'payment_day':3,'funding_account':False,
+                 'repayment_style':'contractual_balance', 'lender_term':{'months':4,'as_of':'2025-01-20'}}
+        loan, suggestion = mortgage_record('example',terms,[],'2025-02-01')
+        self.assertEqual(loan['balance'],100.03)
+        self.assertEqual(suggestion['loan']['term'],4)
+        loan, suggestion = mortgage_record('example',terms,[{'date':'2025-02-03','amount':-25}],'2025-02-04')
+        self.assertEqual(loan['balance'],75.03)
+        self.assertEqual(suggestion['loan']['term'],3)
+
     def test_open_ended_family_loan_keeps_principal_and_financing_history(self):
         bank = account('acc_joint','Joint',100000,tx('interest',-17867,'financing','Example Family Fund'))
         terms={'name':'Family Fund','kind':'family_loan','lender':'Family','balance':160000,'principal':160000,'settled':0,'balance_as_of':'2025-01-01','rate':1.34,'payment':178.67,'cash_payment':178.67,'payment_day':17,'match_payee':'Example Family Fund','funding_account':False,'repayment_style':'interest_only','open_ended':True}

@@ -136,7 +136,9 @@ def mortgage_record(key, mortgage, rows, as_of):
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
     term = 600 if open_ended else remaining_term(current, rate, mortgage['payment']) if mortgage.get('kind') in ('utility_arrears', 'tax_arrears') else max(1, initial_term - len(after))
-    if not open_ended:
+    # A contractual instalment count falls as payments are recorded, even if
+    # the stated balance contains a small final-instalment rounding remainder.
+    if not open_ended and mortgage.get('repayment_style') != 'contractual_balance':
         term = lender_term_at(mortgage, as_of) or term
     planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']

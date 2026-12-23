@@ -125,3 +125,7 @@ assert.equal(renewalSchedule.schedule[3].rate,5);
 assert.equal(renewalSchedule.schedule[25].rate,5);
 assert.equal(renewalSchedule.schedule[26].rate,7);
 assert.equal(Math.round((renewalSchedule.schedule[3].cash_payment-renewalSchedule.schedule[3].payment)*100),1000);
+
+// A small rounding remainder belongs in the last contractual instalment.
+const roundedInstalment = R.loanSchedule({frequency:'loan',anchor:'2027-01-03',loan:{balance:100.03,rate:0,term:4,payment:25}},['2027-01','2027-02','2027-03','2027-04','2027-05'],'2026-12-23',{});
+assert.deepEqual(roundedInstalment.values,[-2500,-2500,-2500,-2503,0]);

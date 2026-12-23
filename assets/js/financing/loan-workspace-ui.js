@@ -390,7 +390,7 @@
           if (m.funding_account) particulars.push(['Funding to external mortgage account', precise.format(m.cash_payment) + ' monthly'], ['Estimated lender instalment', precise.format(m.payment) + ' monthly']);
           if (m.rate_until && m.follow_on_rate == null) data.warnings.push('The supplied rate is held as a planning assumption after ' + dateName(m.rate_until) + '. Update the terms once the replacement rate is agreed.');
           if (m.kind === 'utility_arrears') data.warnings.push(m.provisional_reason || 'Matched energy payments allocate the agreed monthly amount toward arrears; future instalments are included in the household forecast.');
-          else if (contractual) data.warnings.push('Payments are made from ' + loan.mortgage.lender + '. Recorded instalments are shown here and future instalments are included in the household forecast. The outstanding statement balance includes contractual interest and may differ from the settlement figure.');
+          else if (contractual) data.warnings.push('The recorded instalment balance is used for the repayment forecast. Any applicable interest is included in that balance; the lender’s settlement figure may differ.');
           if (m.funding_account) data.warnings.push('External account funding is recorded in Monzo. For months without lender statement interest, the interest and capital splits are estimated from the entered terms.');
         }
         if (data.kind === 'fixed')
