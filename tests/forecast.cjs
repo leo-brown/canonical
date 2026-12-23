@@ -98,3 +98,18 @@ const interestOnlyHistory = LoanDetails.recentMortgageRepayments({
   mortgage: {rate: 3, payment: 100, repayment_style: 'interest_only'},
 }, [{date: '2025-05-01', amount: -100}], {rate: 3, payment: 100});
 assert.deepEqual(interestOnlyHistory.map(({interest, principal, closing}) => [interest, principal, closing]), [[100, 0, 40000]]);
+
+// Actual lender evidence can identify a payment made outside the funding account,
+// including the exact interest for an annual statement month.
+const lenderEvidence = LoanDetails.recentMortgageRepayments({
+  balance: 99000,
+  mortgage: {rate: 6, payment: 1500, funding_account: true, lender_history: [
+    {date: '2025-02-08', payment: 1500, interest: 500, closing: 100000, source: 'Lender statement'},
+    {date: '2025-03-23', payment: 1500, source: 'Reported external payment'},
+  ]},
+}, mortgageHistory, {rate: 6, payment: 1500});
+assert.equal(lenderEvidence[1].interest,500);
+assert.equal(lenderEvidence[1].estimated,false);
+assert.equal(lenderEvidence[2].cash,0);
+assert.equal(lenderEvidence[2].payment,1500);
+assert.equal(lenderEvidence[2].returned,false);

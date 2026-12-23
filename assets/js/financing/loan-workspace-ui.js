@@ -361,6 +361,16 @@
         if (loan.mortgage) {
           const m = loan.mortgage;
           particulars.push(['Lender', m.lender], ['Account', m.account_last4 ? m.sort_code + ' · ••••' + m.account_last4 : 'Private lending'], ['Original principal', precise.format(m.principal)], [contractual ? 'Instalments paid (entered)' : 'Principal repaid (entered)', precise.format(m.settled)], ['Statement balance', precise.format(m.statement_balance)], ['Statement date', dateName(m.balance_as_of)], ['Fixed/current rate until', m.rate_until ? dateName(m.rate_until) : 'Not entered'], ['Follow-on rate', m.follow_on_rate == null ? 'Awaiting new terms' : m.follow_on_rate + '%'], ['Early repayment charge', m.early_repayment_charge == null ? 'Not entered' : m.early_repayment_charge + '%' + (m.early_repayment_charge ? ' · approx. ' + precise.format(loan.balance * m.early_repayment_charge / 100) + ' on current balance' : '')]);
+          if (m.lender_term) {
+            particulars.push(['Lender-confirmed term', m.lender_term.months + ' months as at ' + dateName(m.lender_term.as_of)]);
+            if (Number.isFinite(m.lender_term.initial_months)) particulars.push(['Original mortgage term', m.lender_term.initial_months + ' months']);
+          }
+          if (m.early_repayment_quote) {
+            const quote = m.early_repayment_quote;
+            particulars.push(['Statement early repayment charge', precise.format(quote.amount) + ' on ' + dateName(quote.as_of)], ['Charge ends', dateName(quote.ends_on)]);
+            if (Number.isFinite(quote.exit_fee)) particulars.push(['Mortgage exit fee (statement)', precise.format(quote.exit_fee)]);
+          }
+          if (m.lender_payment_after_balance) data.warnings.push('A payment of ' + precise.format(m.lender_payment_after_balance.amount) + ' was reported after the lender balance was viewed. The displayed balance is estimated until the next lender balance is available.');
           if (m.provisional) data.warnings.push('Principal is provisional. It is inferred from the recorded interest payment and the supplied rate.');
           if (m.property_value != null) particulars.push(['Property value (entered)', money(m.property_value)]);
           if (Number.isFinite(m.estimated_payment) && Math.abs(m.estimated_payment - m.payment) > 0.005) particulars.push(['Supplied monthly estimate', precise.format(m.estimated_payment)]);
@@ -368,7 +378,7 @@
           if (m.rate_until && m.follow_on_rate == null) data.warnings.push('The supplied rate is held as a planning assumption after ' + dateName(m.rate_until) + '. Update the terms once the replacement rate is agreed.');
           if (m.kind === 'utility_arrears') data.warnings.push(m.provisional_reason || 'Matched energy payments allocate the agreed monthly amount toward arrears; future instalments are included in the household forecast.');
           else if (contractual) data.warnings.push('Payments are made from ' + loan.mortgage.lender + '. Recorded instalments are shown here and future instalments are included in the household forecast. The outstanding statement balance includes contractual interest and may differ from the settlement figure.');
-          if (m.funding_account) data.warnings.push('External account funding is recorded in Monzo. Lender repayments and the interest and capital splits are estimated from the entered terms until a lender statement is available.');
+          if (m.funding_account) data.warnings.push('External account funding is recorded in Monzo. For months without lender statement interest, the interest and capital splits are estimated from the entered terms.');
         }
         if (data.kind === 'fixed')
           particulars.push(
@@ -382,7 +392,7 @@
               ),
             ],
             ['First scheduled payment', data.rows[0] ? dateName(data.rows[0].date) : 'Not scheduled'],
-            [loan.mortgage && !contractual ? 'Estimated remaining term' : 'Remaining term entered', data.terms.open_ended ? 'Open-ended interest-only' : data.terms.term + ' months'],
+            [loan.mortgage && !contractual ? (loan.mortgage.lender_term ? 'Remaining term' : 'Estimated remaining term') : 'Remaining term entered', data.terms.open_ended ? 'Open-ended interest-only' : data.terms.term + ' months'],
             ['Scheduled payments remaining', data.terms.open_ended ? 'Ongoing' : String(data.payment_count)],
             ['Total scheduled payments', precise.format(data.total_payment)],
             ['Interest calculation', contractual ? 'Interest is included in the outstanding contractual instalment balance' : 'Monthly on the reducing balance'],
@@ -424,7 +434,7 @@
           const past = estimates || data.history.filter((r) => r.date && r.amount < 0).slice(0, 3).reverse();
           const split = (amount) => Number.isFinite(amount) ? precise.format(amount) : '—';
           const historyRows = past.map((r) => {
-            const recorded = 'Recorded in ' + (loan.mortgage ? esc(r.source || paymentBank) : 'Xero');
+            const recorded = r.lender_evidence ? esc(r.source || 'Lender statement') : 'Recorded in ' + (loan.mortgage ? esc(r.source || paymentBank) : 'Xero');
             const basis = r.returned ? (loan.mortgage.funding_account ? 'Funding returned' : 'Payment returned') : r.estimated ? 'Estimated interest and capital' : '';
             const payment = r.payment ?? -r.amount;
             const cash = r.cash ?? -r.amount;
@@ -458,6 +468,15 @@
           : '';
         $('loan-detail-content').innerHTML =
           `${loanForecastNote(data.id)}${data.adjusted ? `<p class="loan-detail-basis">Canonical classification adjustment. Raw Xero balance for this separate loan: ${precise.format(data.raw_book_balance)}. The original signed director account remains visible in Loans.</p>` : ''}${bookWarning}${trackedLoanProgress(loan, data.book_balance)}<div class="loan-detail-metrics">${totals.join('')}</div><details class="loan-particulars-disclosure" ${matchMedia('(min-width:601px)').matches ? 'open' : ''}><summary>Loan particulars</summary><dl class="loan-particulars">${particulars.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></details><div class="loan-schedule-heading"><h3>${data.kind === 'pattern' ? 'Forecast payments' : 'Repayment schedule'}</h3><span>${data.kind === 'pattern' ? (data.rule?.end ? 'Payments end ' + dateName(data.rule.end) : 'Forecast window only · end date not recorded') : data.rows.length ? monthName(data.rows[0].month) + ' – ' + monthName(data.rows.at(-1).month) : ''}</span></div><p class="loan-detail-basis">${esc(scheduleNote)}</p>${warning}${hasPayments ? `<div class="table-scroll loan-schedule-scroll" tabindex="0" aria-label="${esc(name)} repayment schedule"><table class="loan-schedule-table">${table}</table></div>` : '<p class="loan-schedule-empty">No future repayments are included for this account. Enter repayment terms or update its cashflow rule.</p>'}${history}`;
+        if (loan.mortgage?.lender_history?.length) {
+          const rows = [...loan.mortgage.lender_history].sort((a, b) => b.date.localeCompare(a.date));
+          const statement = loan.mortgage.annual_statement;
+          const amount = value => Number.isFinite(value) ? precise.format(value) : '—';
+          const certificate = statement?.tax_year_certificate;
+          const summary = statement ? `<p class="loan-detail-basis">${dateName(statement.from)} – ${dateName(statement.to)} · ${precise.format(statement.interest)} interest charged · ${precise.format(statement.closing_balance)} statement closing balance.</p>${certificate ? `<p class="loan-detail-basis">Interest certificate · ${dateName(certificate.from)} – ${dateName(certificate.to)} · ${precise.format(certificate.interest)} interest paid.</p>` : ''}` : '';
+          const body = rows.map(row => `<tr><th scope="row">${dateName(row.date)}<small>${esc(row.source || 'Lender statement')}</small></th><td>${amount(row.payment)}</td><td>${amount(row.interest)}</td><td>${amount(Number.isFinite(row.interest) ? R.round(row.payment - row.interest) : null)}</td><td>${amount(row.closing)}</td></tr>`).join('');
+          $('loan-detail-content').insertAdjacentHTML('beforeend', `<details class="loan-payment-history"><summary>Lender repayment history · ${rows.length} months</summary>${summary}<div class="table-scroll"><table class="loan-schedule-table"><thead><tr><th>Payment date</th><th>Paid to lender</th><th>Interest charged</th><th>Capital</th><th>Month-end balance</th></tr></thead><tbody>${body}</tbody></table></div></details>`);
+        }
         $('loan-detail-content').insertAdjacentHTML('beforeend', renderResearchEvidence(loan));
         $('edit-loan-detail').textContent = loan.mortgage ? (['family_loan','personal_loan','utility_arrears'].includes(loan.mortgage.kind) ? 'Edit loan terms' : 'Edit mortgage terms') :
           data.kind === 'pattern' ? 'Set repayment terms' : 'Edit repayment terms';

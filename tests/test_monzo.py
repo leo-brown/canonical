@@ -71,6 +71,29 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual([row['source_id'] for row in rows], ['earlier', 'later'])
         self.assertTrue(all(row['date'] == '2025-10-26' for row in rows))
 
+    def test_lender_verified_term_and_external_repayment_keep_cash_separate(self):
+        from integrations.monzo.mortgages import mortgage_record
+        terms = {'name':'Example mortgage','lender':'Example bank','balance':100000,'principal':130000,
+                 'balance_as_of':'2025-03-23','rate':4,'rate_until':'2025-03-31','follow_on_rate':5,
+                 'payment':1200,'cash_payment':1220,'payment_day':1,'funding_account':True,
+                 'lender_term':{'months':120,'as_of':'2025-03-23'},
+                 'lender_history':[{'date':'2025-03-23','payment':1200,'source':'Reported external payment'}],
+                 'lender_payment_after_balance':{'date':'2025-03-23','balance_as_of':'2025-03-23','observed_balance':100000,'amount':1200}}
+        rows = [{'date':'2025-03-01','amount':-1220}, {'date':'2025-03-01','amount':1220,'mortgage_return':True}]
+        loan, suggestion = mortgage_record('example',terms,rows,'2025-03-23')
+        self.assertEqual(loan['balance'],98800)
+        self.assertEqual(loan['mortgage']['statement_balance'],100000)
+        self.assertTrue(loan['mortgage']['balance_estimated'])
+        self.assertEqual(suggestion['anchor'],'2025-04-01')
+        self.assertEqual(suggestion['loan']['term'],120)
+        self.assertEqual(suggestion['loan']['follow_on_rate'],5)
+        self.assertEqual(len(loan['mortgage']['lender_history']),1)
+        # A newly observed balance supersedes the reported payment adjustment.
+        updated = {**terms,'balance':98800,'balance_as_of':'2025-03-24'}
+        loan, _ = mortgage_record('example',updated,rows,'2025-03-24')
+        self.assertEqual(loan['balance'],98800)
+        self.assertFalse(loan['mortgage']['balance_estimated'])
+
     def test_open_ended_family_loan_keeps_principal_and_financing_history(self):
         bank = account('acc_joint','Joint',100000,tx('interest',-17867,'financing','Example Family Fund'))
         terms={'name':'Family Fund','kind':'family_loan','lender':'Family','balance':160000,'principal':160000,'settled':0,'balance_as_of':'2025-01-01','rate':1.34,'payment':178.67,'cash_payment':178.67,'payment_day':17,'match_payee':'Example Family Fund','funding_account':False,'repayment_style':'interest_only','open_ended':True}

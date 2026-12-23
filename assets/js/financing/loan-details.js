@@ -244,18 +244,28 @@
       if (!months.has(month)) months.set(month, []);
       months.get(month).push(event);
     }
+    const evidence = new Map((mortgage.lender_history || []).map(row => [row.date.slice(0, 7), row]));
+    const recentMonths = [...new Set([...months.keys(), ...evidence.keys()])].sort().reverse();
     let closing = loan.balance;
     const rows = [];
-    for (const events of [...months.values()].sort((a,b) => b[0].date.localeCompare(a[0].date))) {
+    for (const month of recentMonths) {
+      const events = months.get(month) || [];
+      const lender = evidence.get(month);
       const debit = events.find(event => event.amount < 0);
-      if (!debit) continue;
+      if (!debit && !lender) continue;
+      const event = lender || debit;
       const cash = round(-sum(events, 'amount'));
-      const returned = cash <= 0;
-      const rate = mortgage.follow_on_rate != null && mortgage.rate_until && debit.date > mortgage.rate_until ? mortgage.follow_on_rate : mortgage.rate;
+      const rate = mortgage.follow_on_rate != null && mortgage.rate_until && event.date > mortgage.rate_until ? mortgage.follow_on_rate : mortgage.rate;
       const lenderInstalment = rate === mortgage.rate ? mortgage.payment : terms?.payment || mortgage.payment;
-      const payment = returned ? 0 : mortgage.funding_account ? Math.min(cash, lenderInstalment) : cash;
+      const payment = lender ? lender.payment : cash <= 0 ? 0 : mortgage.funding_account ? Math.min(cash, lenderInstalment) : cash;
+      const returned = payment <= 0 && (cash <= 0 || !!lender);
+      if (Number.isFinite(lender?.closing)) closing = lender.closing;
       let interest = 0, principal = 0;
-      if (payment > 0) {
+      const verifiedInterest = Number.isFinite(lender?.interest);
+      if (verifiedInterest) {
+        interest = lender.interest;
+        principal = round(payment - interest);
+      } else if (payment > 0) {
         if (mortgage.repayment_style === 'interest_only') interest = payment;
         else {
           const opening = round((closing + payment) / (1 + rate / 1200));
@@ -263,7 +273,7 @@
           principal = round(payment - interest);
         }
       }
-      rows.push({ ...debit, payment, interest, principal, closing, cash, returned, estimated: payment > 0 });
+      rows.push({ ...event, payment, interest, principal, closing, cash, returned, estimated: payment > 0 && !verifiedInterest, lender_evidence: !!lender });
       closing = round(closing + principal);
       if (rows.length === limit) break;
     }

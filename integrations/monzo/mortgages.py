@@ -57,6 +57,18 @@ def remaining_term(balance, rate, payment):
     return max(1, min(months, 600))
 
 
+def lender_term_at(mortgage, date):
+    """Adjust a lender-confirmed term for elapsed calendar months."""
+    term = mortgage.get('lender_term') or {}
+    months = term.get('months')
+    if not isinstance(months, int) or not 1 <= months <= 600 or not term.get('as_of'):
+        return None
+    verified = dt.date.fromisoformat(term['as_of'])
+    current = dt.date.fromisoformat(date)
+    elapsed = (current.year - verified.year) * 12 + current.month - verified.month
+    return max(1, min(600, months - elapsed))
+
+
 def amortising_payment(balance, rate, term):
     monthly = rate / 1200
     return cents(balance * monthly / (1 - (1 + monthly) ** -term) if monthly else balance / term) / 100
@@ -80,14 +92,29 @@ def mortgage_record(key, mortgage, rows, as_of):
     open_ended = bool(mortgage.get('open_ended'))
     funding_account = mortgage.get('funding_account', bool(mortgage.get('match_payee')))
     external = mortgage.get('external_payments') or []
+    lender_history = mortgage.get('lender_history') or []
+    lender_months = {row['date'][:7]: row for row in lender_history if row['date'] <= as_of}
+    # A payment made directly to the lender after a live balance was viewed is
+    # separate from any transfer funding an external account. Apply it once to
+    # that specific observation until a replacement balance is entered.
+    pending = mortgage.get('lender_payment_after_balance') or {}
+    pending_applied = (pending.get('date', '') <= as_of and
+                       pending.get('balance_as_of') == mortgage['balance_as_of'] and
+                       pending.get('observed_balance') == mortgage['balance'] and
+                       pending.get('amount', 0) > 0)
+    if pending_applied:
+        balance = max(0, balance - cents(pending['amount']))
     after = defaultdict(list)
     starting_rate = annual_rate_on(mortgage, mortgage['balance_as_of'])
     for row in [*rows, *external]:
         if mortgage['balance_as_of'] < row['date'] <= as_of and (row['amount'] < 0 or row.get('mortgage_return')):
             after[row['date'][:7]].append(row)
     # Only net paid months settle instalments; returned cash must not reduce principal.
-    after = {month: items for month, items in after.items() if sum(cents(-r['amount']) for r in items) > 0}
-    initial_term = 600 if open_ended else remaining_term(mortgage['balance'], starting_rate, mortgage['payment'])
+    after = {month: items for month, items in after.items()
+             if sum(cents(-r['amount']) for r in items) > 0
+             and not (pending_applied and month == pending['date'][:7])}
+    initial_term = 600 if open_ended else (lender_term_at(mortgage, mortgage['balance_as_of']) or
+                                           remaining_term(mortgage['balance'], starting_rate, mortgage['payment']))
     for elapsed, month in enumerate(sorted(after)):
         items = after[month]
         paid = sum(cents(-r['amount']) for r in items)
@@ -101,10 +128,15 @@ def mortgage_record(key, mortgage, rows, as_of):
     current = balance / 100
     rate = annual_rate_on(mortgage, as_of)
     term = 600 if open_ended else remaining_term(current, rate, mortgage['payment']) if mortgage.get('kind') == 'utility_arrears' else max(1, initial_term - len(after))
+    if not open_ended:
+        term = lender_term_at(mortgage, as_of) or term
     planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']
-    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason')}
-    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=bool(after) and not interest_only, remaining_term=None if open_ended else term)
+    safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason','lender_term','annual_statement','early_repayment_quote')}
+    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=(bool(after) or pending_applied) and not interest_only, remaining_term=None if open_ended else term, lender_history=[row for row in lender_history if row['date'] <= as_of], lender_payment_after_balance=pending if pending_applied else None)
+    quote = mortgage.get('early_repayment_quote') or {}
+    if quote.get('ends_on') and quote['ends_on'] == mortgage.get('rate_until') and as_of >= quote['ends_on']:
+        safe['early_repayment_charge'] = 0
     loan = {'name': mortgage['name'], 'line_id': 'monzo:mortgage:' + key, 'balance': current, 'mortgage': safe}
     if external:
         loan['recorded_payments'] = [{'date': row['date'], 'amount': row['amount'], 'source': row.get('source', mortgage['lender'])} for row in external if row['date'] <= as_of]
@@ -116,7 +148,8 @@ def mortgage_record(key, mortgage, rows, as_of):
     anchor = next_payment(as_of, mortgage['payment_day'])
     current_month = as_of[:7]
     current_rows = [row for row in rows if row['date'][:7] == current_month and row['date'] <= as_of]
-    if any(row.get('mortgage_return') for row in current_rows):
+    lender_paid = lender_months.get(current_month, {}).get('payment', 0) >= planned_payment - 0.005
+    if not lender_paid and any(row.get('mortgage_return') for row in current_rows):
         current_paid = sum(cents(-row['amount']) for row in current_rows)
         if current_paid < cents(planned_payment + funding_extra):
             # Keep the current instalment in the schedule until its replacement payment clears.
