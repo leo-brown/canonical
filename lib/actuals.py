@@ -1154,6 +1154,7 @@ def build(database):
         if not amount or not date or not start <= date <= as_of:
             return
         if family:
+            root = "financing"
             if family in director_drawings:
                 parent = group("financing:director-drawings", "financing", "Director drawings")
                 label = "Director drawings (DLA)" if amount < 0 else "Director funds returned (DLA)"
@@ -1215,7 +1216,7 @@ def build(database):
         line["dates"].append(date)
         line["transactions"] += 1
         events[date[:7]] += amount
-        if family:
+        if root == "financing":
             line.setdefault("cash_events", []).append(
                 {"date": date, "amount": amount / 100, **(source or {})}
             )
@@ -1254,7 +1255,7 @@ def build(database):
             weighted.append((line, amount))
         denominator = sum((weight for _, weight in weighted), Decimal(0))
         if not denominator:
-            add(date, total, fallback, contact, desc="Unallocated payment", sales_kind=sales_kind)
+            add(date, total, fallback, contact, desc="Unallocated payment", sales_kind=sales_kind, source=source)
             return
         left = total
         for i, (line, weight) in enumerate(weighted):
@@ -1269,7 +1270,7 @@ def build(database):
             )
             left -= share
             account = by_code.get(str(line.get("AccountCode", "")), fallback)
-            add(date, share, account, contact, line.get("Description", ""), sales_kind=sales_kind)
+            add(date, share, account, contact, line.get("Description", ""), sales_kind=sales_kind, source=source)
 
     invoices = {r["InvoiceID"]: r for r in records(db, "Invoices")}
     credits = {r["CreditNoteID"]: r for r in records(db, "CreditNotes")}

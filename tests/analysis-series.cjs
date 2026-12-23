@@ -83,6 +83,16 @@ assert.deepEqual(companyLine('drawings').values,[130,250,350]);
 assert.deepEqual(companyLine('payroll').values,[300,300,300]);
 assert.deepEqual(companyLine('payments').values,[10,11,12]);
 assert.deepEqual(companyLine('expenditure').values,[335,336,337]);
+const historyMap = new Map(companyMap);
+historyMap.set('interest',{...historyMap.get('interest'),cash_events:[{date:'2025-02-12',amount:-9}]});
+const historyValues=new Map(companyValues);
+historyValues.set('interest',[-19,-11,-12]);
+const companyHistory = Series.build({as_of:actuals.as_of,months:actuals.months,cash:400,
+  director_pay_basis:{accounts:{wage:{name:'Wages Payable - Payroll'},tax:{name:'PAYE Payable'}}}},
+  {...model,map:historyMap,values:historyValues,actualValues:new Map([['interest',[-9,0,0]]]),forecastValues:companyValues},debt);
+assert.deepEqual(companyHistory.all.find(line=>line.id==='payments').values,[19,11,12]);
+assert.deepEqual(companyHistory.all.find(line=>line.id==='expenditure').values,[344,336,337]);
+
 const memory=new Map([['canonical.analysis.hidden-series.v1',JSON.stringify(['cash','financing'])]]);
 const storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
 let visibility=Series.visibility(storage);
