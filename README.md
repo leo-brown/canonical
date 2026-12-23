@@ -76,7 +76,7 @@ python3 tools/check.py
 
 This runs PHP/JavaScript syntax checks, generic financial checks, and isolated initialization/module tests. It uses synthetic data and does not call providers. The dashboard's **Run checks** action also verifies the loaded forecast.
 
-Production code is at the repository root, calculation modules are plain JavaScript, PHP serves authenticated APIs, and Python workers/adapters are in `lib/` and `integrations/`. Tests contain only synthetic fixtures.
+The root contains the PHP entry points and installation guides. Browser code is plain JavaScript in `assets/js/`, organised by feature, with the dashboard and Settings entry points in `workspace/`. Forecast, financing, accounts, analysis, household, sales and business modules each have their own directory. Within a feature, the calculation modules are separate from its UI modules. Stylesheets are in `assets/css/`. `lib/frontend-assets.php` defines the ordered browser dependencies for the dashboard and Settings. PHP serves authenticated APIs, while Python workers and bank adapters are in `lib/` and `integrations/`. `views/` contains the PHP templates, and `tests/` contains synthetic fixtures.
 
 ```sh
 python3 tools/build-release.py /tmp/canonical.zip

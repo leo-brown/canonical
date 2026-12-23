@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).parents[1]
@@ -114,6 +115,26 @@ class ModulePolicy(unittest.TestCase):
             subprocess.run([sys.executable,str(ROOT/'lib/refresh.py')],env=environment,check=True,capture_output=True)
             after = {p.name:p.read_bytes() for p in (root/'data').iterdir()}
             self.assertEqual(before,after)
+
+
+class FrontendAssets(unittest.TestCase):
+    def test_frontend_manifest_history_and_release_include_moved_assets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            php = subprocess.run(
+                ['php', '-r', "define('CASHFLOW_ROOT', $argv[1]); require $argv[1] . '/lib/forecast-history.php'; echo json_encode([array_merge(cf_frontend_scripts(), cf_settings_scripts()), array_merge(cf_frontend_styles(), cf_settings_styles()), array_keys(cf_history_sources())]);", str(ROOT)],
+                capture_output=True, text=True, check=True,
+            )
+            scripts, styles, history = json.loads(php.stdout)
+            self.assertEqual(set(scripts), {p.relative_to(ROOT).as_posix() for p in (ROOT / 'assets/js').rglob('*.js')})
+            self.assertEqual(set(styles), {p.relative_to(ROOT).as_posix() for p in (ROOT / 'assets/css').rglob('*.css')})
+            self.assertEqual(set(scripts), {file for file in history if file.endswith('.js')})
+            self.assertEqual(len(scripts), len(set(scripts)))
+
+            archive = Path(directory) / 'canonical.zip'
+            subprocess.run([sys.executable, str(ROOT / 'tools/build-release.py'), str(archive)], capture_output=True, check=True)
+            with zipfile.ZipFile(archive) as package:
+                for asset in set(scripts + styles):
+                    self.assertEqual(package.read(asset), (ROOT / asset).read_bytes())
 
 
 if __name__ == '__main__':

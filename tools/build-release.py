@@ -22,20 +22,20 @@ required = {
     'config/canonical.example.json', 'config/sales-model.example.json',
 }
 missing = sorted(name for name in required if not (root / name).is_file())
+assets = set()
 if not missing:
-    scripts = re.findall(r"'([^']+\.js)'", (root / 'lib/frontend-assets.php').read_text())
-    missing = sorted(name for name in scripts if not (root / name).is_file())
+    assets = set(re.findall(r"'(assets/(?:js|css)/[^']+\.(?:js|css))'", (root / 'lib/frontend-assets.php').read_text()))
+    missing = sorted(name for name in assets if not (root / name).is_file())
 if missing:
     raise SystemExit('Required release source is missing: ' + ', '.join(missing))
-paths = []
-for pattern in ['*.js', '*.css', 'lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'integrations/monzo/category_catalog.json', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
+paths = [root / name for name in assets]
+for pattern in ['lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'integrations/monzo/category_catalog.json', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
     paths.extend(root.glob(pattern))
 paths.extend(root/name for name in ['index.php','settings.php','reconcile.php','README.md','INSTALL.md'])
-exclude = {'app.js','model.js','style.css'}
 manifest = {}
 with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(set(paths)):
-        if not path.is_file() or path.name in exclude:
+        if not path.is_file():
             continue
         name = path.relative_to(root).as_posix()
         if any(token in name.lower() for token in ['api-key','settings.ini','accounting.sqlite','rules.json','actuals.json','profile.json']):

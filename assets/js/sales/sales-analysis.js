@@ -2,7 +2,7 @@
 (function (root, factory) {
   'use strict';
   const node = typeof module === 'object' && module.exports,
-    api = factory(node ? require('./rules.js') : root.CashflowRules);
+    api = factory(node ? require('../forecast/rules.js') : root.CashflowRules);
   if (node) module.exports = api;
   else root.CanonicalSalesAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (R) {

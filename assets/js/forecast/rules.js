@@ -7,22 +7,22 @@
   const schedulesMath = common
     ? require('./forecast-schedules.js')
     : root.CanonicalForecastSchedules;
-  const receipts = common ? require('./sales-receipts.js') : root.CanonicalSalesReceipts;
-  const financingMath = common ? require('./financing-models.js') : root.CanonicalFinancingModels;
+  const receipts = common ? require('../sales/sales-receipts.js') : root.CanonicalSalesReceipts;
+  const financingMath = common ? require('../financing/financing-models.js') : root.CanonicalFinancingModels;
   const vatMath = common ? require('./vat.js') : root.CanonicalVAT;
   const billsMath = common ? require('./payables.js') : root.CanonicalPayables;
   const timingMath = common ? require('./cash-timing.js') : root.CanonicalCashTiming;
-  const equityMath = common ? require('./equity.js') : root.CanonicalEquity;
-  const directorPayMath = common ? require('./director-pay.js') : root.CanonicalDirectorPay;
+  const equityMath = common ? require('../financing/equity.js') : root.CanonicalEquity;
+  const directorPayMath = common ? require('../business/director-pay.js') : root.CanonicalDirectorPay;
   const directorMath = common
-    ? require('./director-commitments.js')
+    ? require('../business/director-commitments.js')
     : root.CanonicalDirectorCommitments;
-  const stockMath = common ? require('./stock-model.js') : root.CanonicalStockModels;
+  const stockMath = common ? require('../sales/stock-model.js') : root.CanonicalStockModels;
   const borrowingMath = common
-    ? require('./borrowing-adjustments.js')
+    ? require('../financing/borrowing-adjustments.js')
     : root.CanonicalBorrowingAdjustments;
-  const overdraftMath = common ? require('./overdraft.js') : root.CanonicalOverdraft;
-  const pipeMath = common ? require('./pipe-advance.js') : root.CanonicalPipeAdvance;
+  const overdraftMath = common ? require('../financing/overdraft.js') : root.CanonicalOverdraft;
+  const pipeMath = common ? require('../financing/pipe-advance.js') : root.CanonicalPipeAdvance;
   const api = factory(
     utils,
     tree,

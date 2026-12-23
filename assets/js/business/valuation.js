@@ -2,9 +2,9 @@
 (function (root, factory) {
   const node = typeof module === 'object' && module.exports;
   const api = factory(
-    node ? require('./rules.js') : root.CashflowRules,
+    node ? require('../forecast/rules.js') : root.CashflowRules,
     node ? require('./director-pay.js') : root.CanonicalDirectorPay,
-    node ? require('./debt.js') : root.CanonicalDebt,
+    node ? require('../financing/debt.js') : root.CanonicalDebt,
   );
   if (node) module.exports = api;
   else root.CanonicalValuation = api;

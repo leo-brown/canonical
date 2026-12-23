@@ -1,7 +1,7 @@
 /** Loan stocks for Analysis. Cashflow, interest and repayment schedules remain shared. */
 (function (root, factory) {
   'use strict';
-  const rules = typeof module === 'object' && module.exports ? require('./rules.js') : root.CashflowRules;
+  const rules = typeof module === 'object' && module.exports ? require('../forecast/rules.js') : root.CashflowRules;
   const exceptions =
     typeof module === 'object' && module.exports
       ? require('./projection-exceptions.js')

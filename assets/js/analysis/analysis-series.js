@@ -3,9 +3,9 @@
   const common = typeof module === 'object' && module.exports;
   const api = factory(
     common ? require('./analysis.js') : root.CanonicalAnalysis,
-    common ? require('./account-balances.js') : root.CanonicalAccountBalances,
-    common ? require('./household-spending.js') : root.CanonicalHouseholdSpending,
-    common ? require('./model-colours.js') : root.CanonicalModelColours,
+    common ? require('../accounts/account-balances.js') : root.CanonicalAccountBalances,
+    common ? require('../household/household-spending.js') : root.CanonicalHouseholdSpending,
+    common ? require('../financing/model-colours.js') : root.CanonicalModelColours,
   );
   if (common) module.exports = api;
   else root.CanonicalAnalysisSeries = api;

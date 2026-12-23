@@ -2,10 +2,10 @@
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
-  const utils = common ? require('./forecast-utils.js') : root.CanonicalForecastUtils;
-  const tree = common ? require('./forecast-hierarchy.js') : root.CanonicalForecastHierarchy;
+  const utils = common ? require('../forecast/forecast-utils.js') : root.CanonicalForecastUtils;
+  const tree = common ? require('../forecast/forecast-hierarchy.js') : root.CanonicalForecastHierarchy;
   const salesMath = common ? require('./sales-model.js') : root.CashflowSalesModel;
-  const timingMath = common ? require('./cash-timing.js') : root.CanonicalCashTiming;
+  const timingMath = common ? require('../forecast/cash-timing.js') : root.CanonicalCashTiming;
   const api = factory(utils, tree, salesMath, timingMath);
   if (common) module.exports = api;
   else root.CanonicalSalesReceipts = api;

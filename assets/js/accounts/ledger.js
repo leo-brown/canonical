@@ -1,8 +1,8 @@
 /** A dated statement of the existing forecast; this module never recalculates it. */
 (function (root, factory) {
   const api = factory(
-    typeof module === 'object' && module.exports ? require('./rules.js') : root.CashflowRules,
-    typeof module === 'object' && module.exports ? require('./cash-timing.js') : root.CanonicalCashTiming,
+    typeof module === 'object' && module.exports ? require('../forecast/rules.js') : root.CashflowRules,
+    typeof module === 'object' && module.exports ? require('../forecast/cash-timing.js') : root.CanonicalCashTiming,
   );
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CanonicalLedger = api;

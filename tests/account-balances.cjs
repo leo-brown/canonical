@@ -1,7 +1,7 @@
 /** Synthetic personal account balances, combined coverage and business compatibility. */
 'use strict';
 const assert = require('node:assert/strict');
-const balances = require('../account-balances.js');
+const balances = require('../assets/js/accounts/account-balances.js');
 const actuals = {
   provider: 'monzo', workspace_preset: 'personal', as_of: '2025-03-20',
   months: ['2025-02', '2025-03'], monzo_history_from: '2025-02-01', primary_bank_id: 'joint', cash: 400,

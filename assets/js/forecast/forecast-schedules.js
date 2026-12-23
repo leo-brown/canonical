@@ -3,7 +3,7 @@
   'use strict';
   const common = typeof module === 'object' && module.exports;
   const utils = common ? require('./forecast-utils.js') : root.CanonicalForecastUtils;
-  const loanMath = common ? require('./loan-math.js') : root.CanonicalLoanMath;
+  const loanMath = common ? require('../financing/loan-math.js') : root.CanonicalLoanMath;
   const api = factory(utils, loanMath);
   if (common) module.exports = api;
   else root.CanonicalForecastSchedules = api;

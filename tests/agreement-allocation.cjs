@@ -1,6 +1,6 @@
 /** Regression checks for cash allocation from documented agreements. */
 'use strict';
-const assert = require('node:assert/strict'), R = require('../rules.js');
+const assert = require('node:assert/strict'), R = require('../assets/js/forecast/rules.js');
 const source = {as_of:'2025-02-20', cash:100, nodes:[
  {id:'financing',label:'Financing',kind:'group',parent:null},
  {id:'pooled',label:'Finance',kind:'line',loan_family:'Example',parent:'financing',history:{'2025-01':-50},cash_events:[{source_id:'payment1',source_feed:'Payments',date:'2025-01-10',amount:-50}]},

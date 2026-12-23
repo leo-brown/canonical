@@ -4,7 +4,7 @@
   const node = typeof module === 'object' && module.exports;
   const api = factory(
     node ? require('./borrowing-rates.js') : root.CanonicalBorrowingRates,
-    node ? require('./cash-timing.js') : root.CanonicalCashTiming,
+    node ? require('../forecast/cash-timing.js') : root.CanonicalCashTiming,
   );
   if (node) module.exports = api;
   else root.CanonicalRevolvingAdvances = api;

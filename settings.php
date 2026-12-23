@@ -1,13 +1,20 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
+require_once __DIR__ . '/lib/frontend-assets.php';
 $base = htmlspecialchars(cf_base_path(), ENT_QUOTES, 'UTF-8');
 ?>
 <!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="<?php echo htmlspecialchars(
     $csrf,
     ENT_QUOTES,
     'UTF-8',
-); ?>"><title>Canonical · Settings</title><link rel="stylesheet" href="<?php echo $base; ?>/v2.css"><link rel="stylesheet" href="<?php echo $base; ?>/settings.css?v=<?php echo filemtime(__DIR__ . "/settings.css"); ?>"><script src="<?php echo $base; ?>/settings.js?v=<?php echo filemtime(__DIR__ . "/settings.js"); ?>" defer></script></head>
+); ?>"><title>Canonical · Settings</title>
+<?php foreach (cf_settings_styles() as $style): ?>
+<link rel="stylesheet" href="<?php echo cf_asset($style); ?>">
+<?php endforeach; ?>
+<?php foreach (cf_settings_scripts() as $script): ?>
+<script src="<?php echo cf_asset($script); ?>" defer></script>
+<?php endforeach; ?></head>
 <body><header class="workspace-header"><a class="brand" href="<?php echo $base; ?>/"><span class="brand-wordmark">Canonical<span class="brand-dot">.</span></span></a><a class="button" href="<?php echo $base; ?>/">Back to dashboard</a></header>
 <main class="settings-page"><h1>Settings</h1><p>Optional integrations are disabled until enabled and configured. Financial rules and forecasts stay in their own private storage.</p>
 <form id="settings-form" data-api="<?php echo $base; ?>/?api=settings"><fieldset disabled id="settings-fields">

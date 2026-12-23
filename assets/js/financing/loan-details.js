@@ -1,7 +1,7 @@
 /** Read-only loan detail and repayment progress calculations from the current evidence and forecast. */
 (function (root, factory) {
   'use strict';
-  const rules = typeof module === 'object' && module.exports ? require('./rules.js') : root.CashflowRules;
+  const rules = typeof module === 'object' && module.exports ? require('../forecast/rules.js') : root.CashflowRules;
   const api = factory(rules);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CanonicalLoanDetails = api;

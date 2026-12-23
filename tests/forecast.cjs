@@ -1,6 +1,6 @@
 /** Run the forecast invariants using standalone synthetic scenarios. */
 'use strict';
-const assert=require('node:assert/strict'), R=require('../rules.js'), L=require('../ledger.js'), Checks=require('../checks.js');
+const assert=require('node:assert/strict'), R=require('../assets/js/forecast/rules.js'), L=require('../assets/js/accounts/ledger.js'), Checks=require('../assets/js/workspace/checks.js');
 const source={as_of:'2025-01-20',cash:1000,nodes:[
  {id:'income',label:'Income',kind:'group',parent:null},
  {id:'salary',label:'Pay',kind:'line',parent:'income',history:{}},
@@ -37,7 +37,7 @@ assert.equal(Math.round((mortgageSchedule.schedule[3].cash_payment-mortgageSched
 const openEnded=R.loanSchedule({frequency:'loan',anchor:'2027-01-17',loan:{balance:160000,rate:1.34,term:2,payment:178.67,repayment_style:'interest_only',open_ended:true}},['2027-01','2027-02'],'2026-12-22',{});
 assert.deepEqual(openEnded.values,[-17867,-17867]);
 assert.equal(openEnded.schedule[1].balance,160000);
-const Analysis=require('../analysis.js');
+const Analysis=require('../assets/js/analysis/analysis.js');
 const financingHistory={months:['2025-01','2025-02'],map:new Map([['financing',{id:'financing',kind:'group'}],['payment',{id:'payment',parent:'financing',kind:'line',cash_events:[{date:'2025-01-01',amount:-100},{date:'2025-02-01',amount:-150}]}]]),actualValues:new Map([['payment',[-100,-150]]]),forecastValues:new Map([['payment',[0,0]]])};
 assert.deepEqual(Analysis.financingPayments(financingHistory).values,[100,150]);
 

@@ -1,7 +1,7 @@
 /** Exercise chart data, persisted line selection and temporary visibility with synthetic inputs. */
 'use strict';
 const assert = require('node:assert/strict');
-const Series = require('../analysis-series.js');
+const Series = require('../assets/js/analysis/analysis-series.js');
 const actuals = {
   provider:'monzo', workspace_preset:'personal', as_of:'2025-03-20',
   months:['2025-02','2025-03'], monzo_history_from:'2025-02-01', cash:400, primary_bank_id:'joint',

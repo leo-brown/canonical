@@ -1,6 +1,6 @@
 /** Verify annual household spending and forecast grouping from synthetic transactions. */
 const assert = require('node:assert/strict');
-const S = require('../household-spending.js');
+const S = require('../assets/js/household/household-spending.js');
 const snapshot = {as_of:'2026-03-15',monzo_history_from:'2024-12-10',months:['2024-12','2025-01','2026-01','2026-02','2026-03'],nodes:[
   {id:'cogs',kind:'group',parent:null,label:'Everyday'}, {id:'operating',kind:'group',parent:null,label:'Bills'},
   {id:'financing',kind:'group',parent:null,label:'Debt'}, {id:'other',kind:'group',parent:null,label:'Other'},

@@ -3,11 +3,11 @@
   'use strict';
   const node = typeof module === 'object' && module.exports;
   const api = factory(
-    node ? require('./rules.js') : root.CashflowRules,
-    node ? require('./debt.js') : root.CanonicalDebt,
-    node ? require('./analysis.js') : root.CanonicalAnalysis,
-    node ? require('./analysis-events.js') : root.CanonicalAnalysisEvents,
-    node ? require('./forecast-history.js') : root.CanonicalForecastHistory,
+    node ? require('../forecast/rules.js') : root.CashflowRules,
+    node ? require('../financing/debt.js') : root.CanonicalDebt,
+    node ? require('../analysis/analysis.js') : root.CanonicalAnalysis,
+    node ? require('../analysis/analysis-events.js') : root.CanonicalAnalysisEvents,
+    node ? require('../forecast/forecast-history.js') : root.CanonicalForecastHistory,
   );
   if (node) module.exports = api;
   else root.CanonicalChecks = api;

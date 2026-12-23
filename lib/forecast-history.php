@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/runtime.php';
+require_once __DIR__ . '/frontend-assets.php';
 /** Private, content-addressed forecast evidence. No provider requests or changes to Xero. */
 function cf_history_json($value): string
 {
@@ -11,7 +12,7 @@ function cf_history_sources(): array
     $files = [];
     foreach (
         array_merge(
-            glob(CASHFLOW_ROOT . '/*.js'),
+            array_map(fn($file) => CASHFLOW_ROOT . '/' . $file, array_merge(cf_frontend_scripts(), cf_settings_scripts())),
             glob(CASHFLOW_ROOT . '/config/presets/*.json'),
             glob(CASHFLOW_ROOT . '/lib/*.php'),
             glob(CASHFLOW_ROOT . '/lib/*.py'),
