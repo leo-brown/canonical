@@ -2747,7 +2747,7 @@ main {
   font-size: 13px;
   color: var(--muted);
 }
-/* The chart legend only shows plotted lines. The picker holds all available choices. */
+/* Selected chart lines can be hidden temporarily or removed from the legend. */
 .analysis-chart-card {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -2763,9 +2763,15 @@ main {
 .analysis-chart-actions #analysis-lines-open { display:inline-flex; align-items:center; gap:8px; }
 .analysis-lines-count { min-width:20px; padding:1px 5px; border-radius:10px; background:#ffffff2b; text-align:center; font-size:11px; color:inherit; }
 .analysis-active-legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-bottom:10px; }
-.analysis-active-legend .analysis-active-line { display:inline-flex; align-items:center; gap:7px; border:1px solid #dce5df; border-radius:5px; padding:4px 7px; color:var(--ink); background:#f7f9f7; font-size:12px; font-weight:500; min-height:29px; }
-.analysis-active-legend button:hover { background:#eaf0eb; border-color:#c4d3c9; }
-.analysis-line-remove { color:#718278; font-size:15px; line-height:1; margin-left:2px; }
+.analysis-active-legend .analysis-active-line { display:inline-flex; align-items:center; border:1px solid #dce5df; border-radius:5px; color:var(--ink); background:#f7f9f7; font-size:12px; font-weight:500; min-height:30px; }
+.analysis-active-line > button { display:inline-flex; align-items:center; align-self:stretch; justify-content:center; background:transparent; border:0; min-height:28px; }
+.analysis-active-line > button:hover { background:#eaf0eb; }
+.analysis-line-toggle { gap:7px; padding:4px 6px 4px 8px; border-radius:4px 0 0 4px; }
+.analysis-active-line > .analysis-line-remove { color:var(--muted); font-size:17px; line-height:1; padding:3px 7px; min-width:27px; border-left:1px solid #dce5df; border-radius:0 4px 4px 0; }
+.analysis-active-line > .analysis-line-remove:hover { background:#f6e9e8; color:#a03732; }
+.analysis-active-line.is-muted { background:white; border-color:#dce5df; }
+.analysis-active-line.is-muted .analysis-line-label { color:var(--muted); text-decoration:line-through; }
+.analysis-active-line.is-muted .analysis-line-swatch { opacity:.35; }
 .analysis-line-swatch { display:inline-block; width:15px; height:3px; border-radius:2px; background:currentColor; flex:0 0 auto; }
 .analysis-line-swatch.account-swatch { width:9px; height:9px; border-radius:2px; }
 .analysis-legend-empty { color:var(--muted); font-size:13px; padding:4px 0; }
@@ -2823,6 +2829,8 @@ main {
   .analysis-chart-actions button { padding:6px 9px; }
   .analysis-active-legend { gap:5px; }
   .analysis-active-legend .analysis-active-line { font-size:11px; }
+  .analysis-active-line > button { min-height:33px; }
+  .analysis-active-line > .analysis-line-remove { min-width:32px; }
   .analysis-lines-dialog { width:calc(100% - 16px); height:calc(100dvh - 16px); max-height:calc(100dvh - 16px); }
   .analysis-picker-header { padding:14px 14px 10px; }
   .analysis-picker-tools { padding:0 14px 10px; }

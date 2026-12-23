@@ -43,11 +43,29 @@ assert.ok(!visibility.visible('cash-total'));
 assert.ok(!visibility.visible('cash-reserve'));
 assert.ok(!visibility.visible('financing'));
 assert.ok(visibility.visible(Series.categoryId('monzo:category:eating_out')));
-visibility.toggle('cash-reserve');
+visibility.toggleSelection('cash-reserve');
 assert.ok(visibility.visible('cash-reserve'));
+const eatingOut = Series.categoryId('monzo:category:eating_out');
+for (const id of ['cash-reserve', eatingOut]) {
+  visibility.toggleVisibility(id);
+  assert.ok(visibility.selected(id));
+  assert.ok(!visibility.visible(id));
+}
+visibility=Series.visibility(storage);
+visibility.initialise({personal:true,hasReserves:true});
+for (const id of ['cash-reserve', eatingOut]) {
+  assert.ok(visibility.selected(id));
+  assert.ok(!visibility.visible(id));
+  visibility.toggleSelection(id);
+  assert.ok(!visibility.selected(id));
+  visibility.toggleSelection(id);
+  assert.ok(visibility.visible(id));
+}
+visibility.toggleVisibility('bank-personal');
 const beforeFocus=chart.balanceLineIds.filter(visibility.visible);
 visibility.toggleFocus(chart.balanceLineIds);
 assert.ok(visibility.focused(chart.balanceLineIds));
+assert.ok(visibility.selected('cash'));
 // A page reload retains both the focused view and the prior balance selection.
 visibility=Series.visibility(storage);
 visibility.initialise({personal:true,hasReserves:true});
@@ -57,4 +75,22 @@ assert.deepEqual(chart.balanceLineIds.filter(visibility.visible),beforeFocus);
 assert.ok(!visibility.visible('cash-total'));
 assert.ok(visibility.visible('cash-reserve'));
 assert.ok(!visibility.visible('financing'));
-console.log('PASS: analysis series, reserves, existing settings and focus restoration.');
+assert.ok(visibility.selected('bank-personal'));
+assert.ok(!visibility.visible('bank-personal'));
+
+// A saved focus from the previous version restores its selected chips without showing them.
+memory.delete('canonical.analysis.muted-series.v1');
+memory.set('canonical.analysis.hidden-series.v2', JSON.stringify(['cash','cash-reserve','cash-total','financing','bank-joint','bank-personal']));
+memory.set('canonical.analysis.balance-focus.v1', JSON.stringify(['cash','cash-reserve','bank-joint']));
+visibility=Series.visibility(storage);
+visibility.initialise({personal:true,hasReserves:true});
+assert.ok(visibility.focused(chart.balanceLineIds));
+assert.ok(visibility.selected('cash'));
+assert.ok(!visibility.selected('cash-total'));
+visibility.toggleSelection('cash-reserve');
+visibility.initialise({personal:true,hasReserves:true});
+visibility.toggleFocus(chart.balanceLineIds);
+assert.ok(visibility.visible('cash'));
+assert.ok(!visibility.selected('cash-reserve'));
+assert.ok(visibility.visible('bank-joint'));
+console.log('PASS: analysis series, reserves, line selection, temporary visibility and focus restoration.');

@@ -1,4 +1,4 @@
-/** Chart line selection. The graph shows selected lines; the picker owns discovery and controls. */
+/** Chart line selection, visibility and discovery. */
 (function (root) {
   'use strict';
   root.CanonicalAnalysisLinePicker = {
@@ -21,9 +21,10 @@
         }
       }
       function row(series, context = '') {
-        const checked = preferences.visible(series.id);
+        const checked = preferences.selected(series.id);
         const toggleable = preferences.canToggle(series.id);
-        return `<label class="analysis-picker-row${checked ? ' is-selected' : ''}"><input type="checkbox" data-analysis-series="${series.id}"${checked ? ' checked' : ''}${toggleable ? '' : ' disabled'}>${swatch(series)}<span>${text(series)}${context ? `<small>${esc(context)}</small>` : ''}</span></label>`;
+        const hint = [context, checked && !preferences.visible(series.id) ? 'Hidden on chart' : ''].filter(Boolean).join(' · ');
+        return `<label class="analysis-picker-row${checked ? ' is-selected' : ''}"><input type="checkbox" data-analysis-series="${series.id}"${checked ? ' checked' : ''}${toggleable ? '' : ' disabled'}>${swatch(series)}<span>${text(series)}${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`;
       }
       function section(label, items) {
         return items.length ? `<section class="analysis-picker-section"><h3>${esc(label)}</h3>${items.map(item => row(item)).join('')}</section>` : '';
@@ -33,8 +34,8 @@
         return chart.groups.map(group => {
           const lines = details.get(group.id) || [];
           const open = expanded.has(group.id);
-          const selected = lines.filter(line => preferences.visible(line.id)).length;
-          const children = lines.length ? `<button class="analysis-picker-expand" type="button" data-expand-series="${group.id}" aria-controls="analysis-picker-${group.id}" aria-expanded="${open}">${lines.length} categories${selected ? ` · ${selected} shown` : ''}<span aria-hidden="true">${open ? '▾' : '▸'}</span></button>` : '';
+          const selected = lines.filter(line => preferences.selected(line.id)).length;
+          const children = lines.length ? `<button class="analysis-picker-expand" type="button" data-expand-series="${group.id}" aria-controls="analysis-picker-${group.id}" aria-expanded="${open}">${lines.length} categories${selected ? ` · ${selected} selected` : ''}<span aria-hidden="true">${open ? '▾' : '▸'}</span></button>` : '';
           return `<section class="analysis-picker-category"><div class="analysis-picker-category-heading">${row(group)}${children}</div>${lines.length ? `<div class="analysis-picker-children" id="analysis-picker-${group.id}"${open ? '' : ' hidden'}>${lines.map(line => row(line)).join('')}</div>` : ''}</section>`;
         }).join('');
       }
@@ -70,13 +71,16 @@
       function render(data) {
         chart = data;
         if ((tab === 'spending' && !chart.personal) || (tab === 'accounts' && !chart.accountLines.length)) tab = 'overview';
-        const active = chart.all.filter(s => preferences.visible(s.id));
-        const count = active.length;
+        const selected = chart.all.filter(s => preferences.selected(s.id));
+        const count = selected.length;
+        const visibleCount = selected.filter(s => preferences.visible(s.id)).length;
         $('analysis-lines-count').textContent = count;
-        $('analysis-picker-count').textContent = count + (count === 1 ? ' line shown' : ' lines shown');
-        legend.innerHTML = active.length ? active.map(s => preferences.canToggle(s.id)
-          ? `<button type="button" class="analysis-active-line" data-analysis-series="${s.id}" aria-label="Remove ${text(s)} from chart" title="Hide ${text(s)}">${swatch(s)}<span>${text(s)}</span><span class="analysis-line-remove" aria-hidden="true">×</span></button>`
-          : `<span class="analysis-active-line">${swatch(s)}<span>${text(s)}</span></span>`).join('')
+        $('analysis-picker-count').textContent = count === visibleCount ? count + (count === 1 ? ' line shown' : ' lines shown') : `${count} selected · ${visibleCount} shown`;
+        legend.innerHTML = selected.length ? selected.map(s => {
+          if (!preferences.canToggle(s.id)) return `<span class="analysis-active-line">${swatch(s)}<span>${text(s)}</span></span>`;
+          const visible = preferences.visible(s.id);
+          return `<span class="analysis-active-line${visible ? '' : ' is-muted'}"><button type="button" class="analysis-line-toggle" data-analysis-series="${s.id}" aria-pressed="${visible}" aria-label="${text(s)}" title="${visible ? 'Hide' : 'Show'} ${text(s)}">${swatch(s)}<span class="analysis-line-label">${text(s)}</span></button><button type="button" class="analysis-line-remove" data-remove-analysis-series="${s.id}" aria-label="Remove ${text(s)}" title="Remove ${text(s)}">×</button></span>`;
+        }).join('')
           : '<span class="analysis-legend-empty">Select chart lines to compare.</span>';
         colourSwatches(legend);
         $('analysis-spending-focus').hidden = !chart.personal;
@@ -118,16 +122,24 @@
         const input = event.target.closest('input[data-analysis-series]');
         if (!input || !preferences.canToggle(input.dataset.analysisSeries)) return;
         const id = input.dataset.analysisSeries;
-        preferences.toggle(id);
+        preferences.toggleSelection(id);
         onChange();
         options.querySelector(`[data-analysis-series="${id}"]`)?.focus({preventScroll:true});
       });
       legend.addEventListener('click', event => {
+        const remove = event.target.closest('[data-remove-analysis-series]');
+        if (remove) {
+          preferences.toggleSelection(remove.dataset.removeAnalysisSeries);
+          onChange();
+          $('analysis-lines-open').focus({preventScroll:true});
+          return;
+        }
         const button = event.target.closest('[data-analysis-series]');
-        if (!button || !preferences.canToggle(button.dataset.analysisSeries)) return;
-        preferences.toggle(button.dataset.analysisSeries);
+        if (!button) return;
+        const id = button.dataset.analysisSeries;
+        preferences.toggleVisibility(id);
         onChange();
-        $('analysis-lines-open').focus({preventScroll:true});
+        legend.querySelector(`[data-analysis-series="${id}"]`)?.focus({preventScroll:true});
       });
       $('analysis-spending-focus').addEventListener('click', () => {
         if (!chart) return;

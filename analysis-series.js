@@ -80,6 +80,7 @@
   function visibility(storage) {
     const hiddenKey = 'canonical.analysis.hidden-series.v2';
     const spendingKey = 'canonical.analysis.visible-spending.v2';
+    const mutedKey = 'canonical.analysis.muted-series.v1';
     const focusKey = 'canonical.analysis.balance-focus.v1';
     const read = key => {
       try {
@@ -89,19 +90,23 @@
     };
     const savedHidden = read(hiddenKey);
     const savedSpending = read(spendingKey);
+    const savedMuted = read(mutedKey);
     const previousSpending = savedSpending === null ? read('canonical.analysis.visible-spending.v1') : null;
-    const hidden = new Set((savedHidden || ['cash-total', 'cash-reserve', ...(read('canonical.analysis.hidden-series.v1') || [])])
+    const unselected = new Set((savedHidden || ['cash-total', 'cash-reserve', ...(read('canonical.analysis.hidden-series.v1') || [])])
       .filter(id => canToggle(id) && !spendingId(id)));
     let spending = savedSpending ? new Set(savedSpending.filter(spendingId))
       : previousSpending ? new Set([...previousSpending.filter(spendingId), eatingOutId]) : null;
     let balanceRestore = read(focusKey);
+    const muted = new Set((savedMuted || []).filter(canToggle));
+    let migrateFocus = savedMuted === null && balanceRestore !== null;
     let initialised = savedHidden !== null;
     let migratedSpending = previousSpending !== null;
 
     function save() {
       try {
-        storage?.setItem(hiddenKey, JSON.stringify([...hidden]));
+        storage?.setItem(hiddenKey, JSON.stringify([...unselected]));
         if (spending) storage?.setItem(spendingKey, JSON.stringify([...spending]));
+        storage?.setItem(mutedKey, JSON.stringify([...muted]));
         if (balanceRestore) storage?.setItem(focusKey, JSON.stringify(balanceRestore));
         else storage?.removeItem(focusKey);
       } catch {}
@@ -109,30 +114,49 @@
     function initialise({ personal, hasReserves }) {
       let changed = false;
       if (!initialised) {
-        if (hasReserves) hidden.delete('cash');
+        if (hasReserves) unselected.delete('cash');
         initialised = true;
         changed = true;
       }
       if (personal && spending === null) {
         spending = new Set(defaultSpending);
-        hidden.add('expenditure');
-        hidden.add('financing');
+        unselected.add('expenditure');
+        unselected.add('financing');
+        changed = true;
+      }
+      // Older focused views stored the temporarily hidden balances as removed lines.
+      if (migrateFocus && balanceRestore) {
+        for (const id of balanceRestore.filter(canToggle)) {
+          unselected.delete(id);
+          muted.add(id);
+        }
         changed = true;
       }
       if (changed || migratedSpending) save();
+      migrateFocus = false;
       migratedSpending = false;
     }
-    function visible(id) {
-      return spendingId(id) ? spending?.has(id) === true : !hidden.has(id);
+    function selected(id) {
+      return spendingId(id) ? spending?.has(id) === true : !unselected.has(id);
     }
-    function toggle(id) {
+    function visible(id) {
+      return selected(id) && !muted.has(id);
+    }
+    function toggleSelection(id) {
       if (!canToggle(id)) return;
       if (spendingId(id)) {
         if (!spending) spending = new Set();
         if (spending.has(id)) spending.delete(id);
         else spending.add(id);
-      } else if (hidden.has(id)) hidden.delete(id);
-      else hidden.add(id);
+      } else if (unselected.has(id)) unselected.delete(id);
+      else unselected.add(id);
+      muted.delete(id);
+      save();
+    }
+    function toggleVisibility(id) {
+      if (!canToggle(id) || !selected(id)) return;
+      if (muted.has(id)) muted.delete(id);
+      else muted.add(id);
       save();
     }
     function focused(ids) {
@@ -142,16 +166,22 @@
       if (focused(ids)) {
         // Restore the user's previous balance selection, including their choice
         // to keep reserve and consolidated cash curves hidden.
-        const restore = balanceRestore?.filter(id => ids.includes(id)) || [];
-        for (const id of restore.length ? restore : ids.filter(id => id === 'cash')) hidden.delete(id);
+        const restore = balanceRestore?.filter(id => ids.includes(id) && selected(id)) || [];
+        const available = restore.length ? restore : ids.filter(selected);
+        if (available.length) {
+          for (const id of available) muted.delete(id);
+        } else if (ids.includes('cash')) {
+          unselected.delete('cash');
+          muted.delete('cash');
+        }
         balanceRestore = null;
       } else {
         balanceRestore = ids.filter(visible);
-        for (const id of ids) hidden.add(id);
+        for (const id of balanceRestore) muted.add(id);
       }
       save();
     }
-    return { initialise, visible, toggle, focused, toggleFocus, canToggle };
+    return { initialise, selected, visible, toggleSelection, toggleVisibility, focused, toggleFocus, canToggle };
   }
   return { build, visibility, categoryId };
 });

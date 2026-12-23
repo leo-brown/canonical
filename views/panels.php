@@ -16,7 +16,7 @@ if (!defined('CASHFLOW_ROOT')) {
         <button id="analysis-lines-open" type="button" class="button button-dark" aria-haspopup="dialog" aria-controls="analysis-lines-dialog" aria-expanded="false">Chart lines <span id="analysis-lines-count" class="analysis-lines-count"></span></button>
       </div>
     </div>
-    <div id="analysis-legend" class="analysis-active-legend" aria-label="Visible chart lines"></div>
+    <div id="analysis-legend" class="analysis-active-legend" role="group" aria-label="Selected chart lines"></div>
     <div
     id="analysis-chart"
     class="analysis-chart"
