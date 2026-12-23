@@ -12,6 +12,8 @@
     "basic_user": "canonical"
   },
   "xero": {
+    "auth_mode": "client_credentials",
+    "redirect_uri": "",
     "client_id": "",
     "client_secret": "",
     "report_start": "2024-01-01",

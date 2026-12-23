@@ -4,6 +4,8 @@ declare(strict_types=1);
 function cf_public_settings(): array
 {
     $c = cf_runtime_config();
+    $xeroMode = cf_xero_auth_mode($c['xero'] ?? []);
+    $xeroOAuth = cf_xero_oauth_record($c);
     return [
         'revision' => $c['revision'] ?? 0,
         'modules' => cf_modules($c),
@@ -18,7 +20,11 @@ function cf_public_settings(): array
             'report_start' => $c['xero']['report_start'] ?? '2024-01-01',
             'pause_seconds' => $c['xero']['pause_seconds'] ?? 2.5,
             'max_calls' => $c['xero']['max_calls'] ?? 150,
-            'authentication' => 'Xero Custom Connection (client credentials)',
+            'auth_mode' => $xeroMode,
+            'redirect_uri' => $c['xero']['redirect_uri'] ?? '',
+            'connected' => $xeroMode === 'oauth' && !empty($xeroOAuth),
+            'tenant_name' => $xeroOAuth['tenant_name'] ?? '',
+            'authentication' => $xeroMode === 'oauth' ? 'Xero standard OAuth' : 'Xero Client Credentials',
         ],
         'plexus' => [
             'base_url' => $c['plexus']['base_url'] ?? '',
@@ -93,6 +99,8 @@ function cf_save_settings(): void
             strlen($input['company_name']) > 140 ||
             !is_array($x) ||
             !is_array($p) ||
+            (array_key_exists('auth_mode', $x) && !is_string($x['auth_mode'])) ||
+            (array_key_exists('redirect_uri', $x) && !is_string($x['redirect_uri'])) ||
             array_diff(array_keys($x), [
                 'client_id',
                 'client_secret',
@@ -100,6 +108,8 @@ function cf_save_settings(): void
                 'pause_seconds',
                 'max_calls',
                 'primary_bank_id',
+                'auth_mode',
+                'redirect_uri',
             ]) ||
             array_diff(array_keys($p), ['base_url', 'api_key', 'account_id']) ||
             !is_string($x['client_id'] ?? null) ||
@@ -158,6 +168,20 @@ function cf_save_settings(): void
         $next['xero'] = array_merge($c['xero'] ?? [], $x);
         if ($x['client_secret'] === '') {
             $next['xero']['client_secret'] = $c['xero']['client_secret'] ?? '';
+        }
+        $authMode = cf_xero_auth_mode($next['xero']);
+        $redirect = $next['xero']['redirect_uri'] ?? '';
+        if (!in_array($authMode, ['client_credentials', 'oauth'], true) || !is_string($redirect) || strlen($redirect) > 500) {
+            cf_json(['error' => 'Choose a valid Xero authentication method.'], 422);
+        }
+        $callback = parse_url($redirect);
+        if ($redirect !== '' && (!$callback || ($callback['scheme'] ?? '') !== 'https' || empty($callback['host']) ||
+            ($callback['path'] ?? '') !== cf_base_path() . '/oauth/xero_callback.php' || isset($callback['user']) ||
+            isset($callback['pass']) || isset($callback['query']) || isset($callback['fragment']))) {
+            cf_json(['error' => 'Use the HTTPS Xero callback URL shown in Settings.'], 422);
+        }
+        if ($authMode === 'oauth' && !empty($next['xero']['client_id']) && $redirect === '') {
+            cf_json(['error' => 'Standard OAuth requires the registered callback URL.'], 422);
         }
         $next['plexus'] = array_merge($c['plexus'] ?? [], $p);
         $next['plexus']['base_url'] = rtrim($p['base_url'], '/');

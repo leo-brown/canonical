@@ -43,7 +43,7 @@ Provider modules are disabled initially. Enable them in **Settings** and provide
 | Module | Configuration | Behaviour |
 | --- | --- | --- |
 | Monzo | Confidential OAuth client or approved temporary API Playground token | Read-only transaction and available balance import for selected personal and joint GBP accounts. |
-| Xero | Custom Connection client ID and secret | Imports accounting data using request budgets, retained checkpoints and rate-limit pauses. Scheduled refreshes run only while the module is active. |
+| Xero | Client credentials, or a web OAuth app with offline access | Imports accounting data using request budgets, retained checkpoints and rate-limit pauses. Scheduled refreshes run only while the module is active. |
 | Plexus | HTTPS API URL, API key and account scope ID | Optional service/pipeline adapter. Fetches a compact pack only when explicitly requested. |
 
 Provider credentials are write-only in Settings: leaving a secret field blank preserves the saved value. Saving settings does not contact providers. A workspace uses one bank source (Monzo or Xero). Disabling a module retains its private configuration and cached data.
@@ -66,7 +66,7 @@ The Monzo adapter discovers personal and joint GBP accounts after OAuth authoris
 
 Monzo workspaces can track manually entered mortgages with recorded repayments, estimated loan balances and editable fixed-rate terms. Monzo workspaces can reconcile transactions from the **Reconciliation** tab or More menu. Project categories keep one-off receipts and spending separate from ordinary cashflow categories. Confirm a suggested category, choose a different category, or remember a payee or an exact counterparty bank account for matching future transactions. Salary sources are private workspace settings; confirmed receipts contribute to employer-specific salary lines in Cashflow. Reconciliation uses the published local ledger and can update Cashflow without a bank connection.
 
-The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Account names and balances are imported data, never source defaults.
+The Xero adapter discovers GBP bank accounts from the connected organisation. Optional `xero.cash_account_ids` and `xero.loan_accounts` in private configuration can restrict accounts or group liability account codes. Set `xero.direct_debit_account_id` to identify a holding account by its Xero account ID when its name differs from the legacy default. For organisations that invoice recurring services outside Xero repeating schedules, set `xero.recurring_sales_all_invoices` and optionally `xero.recurring_sales_cancelled_contact_ids` to derive a monthly baseline from current paying customers. Set `xero.recurring_billing_average_months` to average up to twelve completed billing months, and `xero.customer_receipt_days` to forecast payment dates from invoice dates for specific contact IDs. `xero.director_drawings_loan_families` lists director loan families whose cash movements should appear separately under director drawings. The optional `xero.cost_supplier_rollups` maps Xero account codes and contact IDs to a shared expense label for recurring payments that have varying descriptions. Account names and balances are imported data, never source defaults.
 
 ## Development
 

@@ -20,7 +20,7 @@ def configure_accounts(accounts):
     CASH_NAMES.clear()
     HISTORICAL_CASH_NAMES.clear()
     LOAN_CODES.clear()
-    LOAN_CODES.update(settings.get("loan_accounts", {}))
+    LOAN_CODES.update({code: family for code, family in settings.get("loan_accounts", {}).items() if code})
     for account in accounts:
         if (account.get("Type") != "BANK" or account.get("BankAccountType") == "CREDITCARD"
                 or account.get("CurrencyCode", "GBP") != "GBP"):
@@ -50,6 +50,15 @@ PAYMENT_SIGNS = {
     "ARCREDITPAYMENT": -1,
     "AROVERPAYMENTPAYMENT": -1,
 }
+
+
+def unallocated_payment_account(payment_type):
+    """Retain the customer or supplier cash direction when the linked document has no lines."""
+    if payment_type in {"ACCRECPAYMENT", "ARCREDITPAYMENT", "AROVERPAYMENTPAYMENT"}:
+        return {"Code": "unallocated-customer", "Type": "REVENUE", "Name": "Unallocated customer cash"}
+    if payment_type in {"ACCPAYPAYMENT", "APCREDITPAYMENT", "APOVERPAYMENTPAYMENT"}:
+        return {"Code": "unallocated-supplier", "Name": "Unallocated supplier cash"}
+    return {}
 
 
 def cents(value):
@@ -170,6 +179,11 @@ def description(text, fallback):
     return re.sub(r"\s+", " ", text).strip(" -–,./")[:120] or fallback
 
 
+def cost_line_label(code, contact, text, fallback, rollups):
+    """Use the configured supplier/account label consistently for history and bills."""
+    return rollups.get(str(code), {}).get(contact.get("ContactID")) or description(text, fallback)
+
+
 # Infer a baseline forecasting rule from the cadence and amounts of recorded historical movements.
 def infer(history, dates, as_of):
     completed = sorted(k for k in history if k < as_of[:7] and abs(history[k]) >= 1)
@@ -219,16 +233,22 @@ def infer(history, dates, as_of):
 
 def direct_debit_settlements(db, as_of, cash_accounts):
     """Recent recorded holding-account cash; payout timing is projected separately."""
+    from runtime import config
+    account_id = config().get("xero", {}).get("direct_debit_account_id")
     account = next(
         (
             a
             for a in records(db, "Accounts")
-            if a.get("Name", "").strip() == "Direct Debit - GBP" and a.get("Type") == "BANK"
+            if a.get("Type") == "BANK"
+            and (a.get("AccountID") == account_id if account_id
+                 else a.get("Name", "").strip() == "Direct Debit - GBP")
         ),
         None,
     )
-    balance = next((a["balance"] for a in cash_accounts if a["name"] == "Direct Debit - GBP"), None)
-    if not account or balance is None:
+    if not account:
+        return None
+    balance = next((a["balance"] for a in cash_accounts if a["id"] == account["AccountID"]), None)
+    if balance is None:
         return None
     first = (dt.date.fromisoformat(as_of) - dt.timedelta(days=14)).isoformat()
     charges = {}
@@ -263,6 +283,9 @@ def supplier_bills(db, as_of):
     AmountDue already includes allocated credits and partial payments. Do not
     reconstruct it from invoice totals or make any requests to Xero here.
     """
+    from runtime import config
+    settings = config().get("xero", {})
+    rollups = settings.get("cost_supplier_rollups", {})
     accounts = {str(a.get("Code", "")): a for a in records(db, "Accounts")}
     contacts = {c.get("ContactID"): c for c in records(db, "Contacts")}
     bills = []
@@ -336,7 +359,7 @@ def supplier_bills(db, as_of):
             root = category(account, -full[i])
             parent = "account:" + code + ":" + root
             group_id = "contact:" + ident(parent, cid) if cid else parent
-            label = description(line.get("Description", ""), name)
+            label = cost_line_label(code, contact, line.get("Description", ""), name, rollups)
             lines.append(
                 {
                     "id": str(i),
@@ -386,8 +409,7 @@ def supplier_bills(db, as_of):
                 else None
             ),
         }
-    from runtime import config
-    selected_terms = {name.casefold() for name in config().get('xero', {}).get('supplier_terms_names', [])}
+    selected_terms = {name.casefold() for name in settings.get('supplier_terms_names', [])}
     for id, contact in contacts.items():
         if contact.get('Name', '').strip().casefold() in selected_terms:
             terms.setdefault(id, {'name': contact['Name'], 'terms': None})
@@ -484,7 +506,7 @@ def reconciliation_status(db, accounts, as_of):
 
 
 # Collect the cached recurring invoice and open receivable evidence used by the sales projections.
-def recurring_sales(db, as_of):
+def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), payment_days=None, average_months=1):
     row = db.execute(
         "SELECT status,complete,started FROM feeds WHERE name='RepeatingInvoices'"
     ).fetchone()
@@ -492,11 +514,15 @@ def recurring_sales(db, as_of):
         raise ValueError(
             "Repeating invoice schedules are incomplete; retain the previous snapshot."
         )
+    payment_days = payment_days or {}
+    if not isinstance(average_months, int) or not 1 <= average_months <= 12:
+        raise ValueError("Recurring billing average must cover between 1 and 12 months.")
     templates = []
     ignored = 0
     invalid = 0
     for r in records(db, "RepeatingInvoices"):
-        if r.get("Type") != "ACCREC" or r.get("Status") != "AUTHORISED":
+        if (r.get("Type") != "ACCREC" or r.get("Status") != "AUTHORISED"
+                or (r.get("Contact") or {}).get("ContactID") in cancelled_contacts):
             ignored += 1
             continue
         schedule = r.get("Schedule") or {}
@@ -541,47 +567,113 @@ def recurring_sales(db, as_of):
     all_open = []
     overdue_count = 0
     overdue = 0
+    last_paid = {}
+    if all_invoices:
+        for payment in records(db, "Payments"):
+            invoice_id = (payment.get("Invoice") or {}).get("InvoiceID")
+            paid = date_of(payment)
+            if (invoice_id and paid and paid <= as_of
+                    and payment.get("Status") == "AUTHORISED"
+                    and payment.get("PaymentType") == "ACCRECPAYMENT"
+                    and cents(payment.get("Amount")) > 0):
+                last_paid[invoice_id] = max(last_paid.get(invoice_id, ""), paid)
+    external_customers = {}
     for r in records(db, "Invoices"):
         if (
             r.get("Type") != "ACCREC"
-            or r.get("Status") != "AUTHORISED"
+            or r.get("Status") not in ("AUTHORISED", "PAID")
             or r.get("CurrencyCode", "GBP") != "GBP"
-            or r.get("AmountDue", 0) <= 0
         ):
             continue
+        contact = r.get("Contact") or {}
+        contact_id = contact.get("ContactID")
+        cancelled = contact_id in cancelled_contacts
+        is_recurring = bool(r.get("RepeatingInvoiceID")) or all_invoices
+        invoice_date = date_of(r)
+        if all_invoices and contact_id and not r.get("RepeatingInvoiceID"):
+            customer = external_customers.setdefault(contact_id, {
+                "customer": contact.get("Name") or "Unnamed customer",
+                "months": defaultdict(int),
+                "net_months": defaultdict(int),
+                "last_payment": "",
+            })
+            if invoice_date and invoice_date <= as_of:
+                customer["months"][invoice_date[:7]] += cents(r.get("Total"))
+                customer["net_months"][invoice_date[:7]] += cents(r.get("SubTotal", r.get("Total")))
+            customer["last_payment"] = max(customer["last_payment"], last_paid.get(r["InvoiceID"], ""))
+        if r.get("Status") != "AUTHORISED" or r.get("AmountDue", 0) <= 0:
+            continue
         outstanding.append({"id": r["InvoiceID"], "amount": float(r["AmountDue"])})
-        due = date_of(
+        source_due = date_of(
             {
                 "DateString": r.get("ExpectedPaymentDateString") or r.get("DueDateString"),
                 "Date": r.get("ExpectedPaymentDate") or r.get("DueDate"),
             }
-        ) or date_of(r)
-        all_open.append(
-            {
-                "id": r["InvoiceID"],
-                "date": date_of(r),
-                "customer": (r.get("Contact") or {}).get("Name") or "Unnamed customer",
-                "reference": r.get("InvoiceNumber", ""),
-                "due": due,
-                "amount": float(r["AmountDue"]),
-                "recurring": bool(r.get("RepeatingInvoiceID")),
-            }
-        )
-        if not due or due <= as_of:
+        ) or invoice_date
+        due = source_due
+        delay = payment_days.get(contact_id)
+        if isinstance(delay, int) and 0 <= delay <= 365 and invoice_date:
+            due = (dt.date.fromisoformat(invoice_date) + dt.timedelta(days=delay)).isoformat()
+        item = {
+            "id": r["InvoiceID"],
+            "date": invoice_date,
+            "contact_id": contact_id,
+            "customer": contact.get("Name") or "Unnamed customer",
+            "reference": r.get("InvoiceNumber", ""),
+            "due": due,
+            "amount": float(r["AmountDue"]),
+            "recurring": is_recurring,
+            **({"forecast_excluded": True} if cancelled else {}),
+            **({"xero_due": source_due, "payment_days": delay} if due != source_due else {}),
+        }
+        all_open.append(item)
+        if not source_due or source_due <= as_of:
             overdue_count += 1
             overdue += cents(r.get("AmountDue"))
-            continue
-        open_invoices.append(
-            {
-                "id": r["InvoiceID"],
-                "customer": (r.get("Contact") or {}).get("Name") or "Unnamed customer",
-                "reference": r.get("InvoiceNumber", ""),
-                "due": due,
-                "amount": float(r["AmountDue"]),
-                "recurring": bool(r.get("RepeatingInvoiceID")),
-            }
-        )
+        if due and due > as_of:
+            open_invoices.append(item)
+    external = None
+    if all_invoices:
+        billing_month = month_add(as_of, -1)
+        payment_cutoff = (dt.date.fromisoformat(as_of) - dt.timedelta(days=60)).isoformat()
+        periods = [month_add(billing_month, -offset) for offset in range(average_months - 1, -1, -1)]
+        active = []
+        cancelled_names = []
+        for contact_id, customer in external_customers.items():
+            if contact_id in cancelled_contacts:
+                cancelled_names.append(customer["customer"])
+                continue
+            latest = customer["months"].get(billing_month, 0)
+            if latest > 0 and customer["last_payment"] >= payment_cutoff:
+                total = sum(customer["months"].get(m, 0) for m in periods)
+                net_total = sum(customer["net_months"].get(m, 0) for m in periods)
+                amount = (Decimal(total) / average_months).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                net = (Decimal(net_total) / average_months).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                active.append({
+                    "contact_id": contact_id,
+                    "customer": customer["customer"],
+                    "amount": float(amount / 100),
+                    "net_amount": float(net / 100),
+                    "latest_billed": latest / 100,
+                    "last_payment": customer["last_payment"],
+                    **({"payment_days": payment_days[contact_id]} if contact_id in payment_days else {}),
+                })
+        external = {
+            "billing_month": billing_month,
+            "billing_periods": periods,
+            "average_months": average_months,
+            "payment_cutoff": payment_cutoff,
+            "run_rate": sum(cents(c["amount"]) for c in active) / 100,
+            "net_run_rate": sum(cents(c["net_amount"]) for c in active) / 100,
+            "customers": sorted(active, key=lambda c: (-c["amount"], c["customer"])),
+            "cancelled": sorted(cancelled_names),
+            "basis": (
+                f"Average billed amount over the last {average_months} complete calendar months for customers who were billed in the latest month and paid an invoice in the previous 60 days. "
+                "Cancelled customers and Xero repeating templates are excluded."
+            ),
+        }
     return {
+        **({"external_billing": external} if external is not None else {}),
         "complete": bool(row and row[0] == "Complete"),
         "updated_at": row[1] if row else None,
         "templates": templates,
@@ -597,6 +689,8 @@ def recurring_sales(db, as_of):
 
 def vat_metadata(db, as_of):
     """Accrual VAT from cached source documents; profiles apply to future gross budgets."""
+    from runtime import config
+    rollups = config().get("xero", {}).get("cost_supplier_rollups", {})
     totals = defaultdict(lambda: {"output": 0, "input": 0})
     profiles = defaultdict(lambda: [0, 0])
     accounts = {str(a.get("Code", "")): a for a in records(db, "Accounts")}
@@ -634,7 +728,7 @@ def vat_metadata(db, as_of):
                 if contact.get("ContactID"):
                     parent = "contact:" + ident(parent, contact["ContactID"])
                     ids.append(parent)
-                ids.append("item:" + ident(parent, description(line.get("Description", ""), name)))
+                ids.append("item:" + ident(parent, cost_line_label(code, contact, line.get("Description", ""), name, rollups)))
                 for id in ids:
                     profiles[id][0] += max(0, taxc)
                     profiles[id][1] += grossc
@@ -981,13 +1075,21 @@ def build(database):
         raise ValueError("A completed Xero Bank Summary is required.")
     accounts = list(records(db, "Accounts"))
     configure_accounts(accounts)
-    by_code = {a.get("Code"): a for a in accounts}
+    from runtime import config
+    settings = config().get("xero", {})
+    all_recurring_sales = settings.get("recurring_sales_all_invoices") is True
+    cancelled_contacts = set(settings.get("recurring_sales_cancelled_contact_ids", []))
+    rollups = settings.get("cost_supplier_rollups", {})
+    director_drawings = set(settings.get("director_drawings_loan_families", []))
+    by_code = {a["Code"]: a for a in accounts if a.get("Code")}
     by_id = {a["AccountID"]: a for a in accounts}
     loan_codes = dict(LOAN_CODES)
     for account in accounts:
         name = account.get("Name", "").strip()
         kind = account.get("Type", "")
-        code = str(account.get("Code", ""))
+        code = str(account.get("Code") or "")
+        if not code:
+            continue
         if (
             kind in {"CURRLIAB", "TERMLIAB"}
             and re.search(r"loan|finance|borrowing|hire purchase", name, re.I)
@@ -1052,13 +1154,17 @@ def build(database):
         if not amount or not date or not start <= date <= as_of:
             return
         if family:
-            parent = group(
-                "financing:loans" if amount < 0 else "financing:funding",
-                "financing",
-                "Loan repayments" if amount < 0 else "Loan drawdowns",
-            )
+            if family in director_drawings:
+                parent = group("financing:director-drawings", "financing", "Director drawings")
+                label = "Director drawings (DLA)" if amount < 0 else "Director funds returned (DLA)"
+            else:
+                parent = group(
+                    "financing:loans" if amount < 0 else "financing:funding",
+                    "financing",
+                    "Loan repayments" if amount < 0 else "Loan drawdowns",
+                )
+                label = family
             key = ("loan:" if amount < 0 else "drawdown:") + slug(family)
-            label = family
         else:
             account = account or {}
             contact = contact or {}
@@ -1085,7 +1191,7 @@ def build(database):
             name = contact.get("Name", "").strip() or "Other movements"
             if contact.get("ContactID"):
                 parent = group("contact:" + ident(parent, contact["ContactID"]), parent, name)
-            label = description(desc, name)
+            label = cost_line_label(code, contact, desc, name, rollups)
             key = "item:" + ident(parent, label)
         if key not in leaves:
             leaves[key] = {
@@ -1119,7 +1225,7 @@ def build(database):
             received[date[:7]] += max(0, amount)
             paid[date[:7]] += max(0, -amount)
 
-    def allocate(date, total, invoice, contact=None, source=None):
+    def allocate(date, total, invoice, contact=None, source=None, payment_type=None):
         lines = invoice.get("LineItems") or []
         codes = [str(x.get("AccountCode", "")) for x in lines]
         families = [loan_codes[c] for c in codes if c in loan_codes]
@@ -1133,10 +1239,13 @@ def build(database):
             return
         contact = contact or invoice.get("Contact") or {}
         sales_kind = (
-            ("recurring" if invoice.get("RepeatingInvoiceID") else "non_recurring")
+            ("recurring" if all_recurring_sales or invoice.get("RepeatingInvoiceID") else "non_recurring")
             if invoice.get("Type") in ["ACCREC", "ACCRECCREDIT"]
             else "other"
         )
+        fallback = unallocated_payment_account(payment_type)
+        if all_recurring_sales and fallback.get("Type") == "REVENUE":
+            sales_kind = "recurring"
         weighted = []
         for line in lines:
             amount = Decimal(str(line.get("LineAmount", 0)))
@@ -1145,7 +1254,7 @@ def build(database):
             weighted.append((line, amount))
         denominator = sum((weight for _, weight in weighted), Decimal(0))
         if not denominator:
-            add(date, total, contact=contact, desc="Unallocated payment", sales_kind=sales_kind)
+            add(date, total, fallback, contact, desc="Unallocated payment", sales_kind=sales_kind)
             return
         left = total
         for i, (line, weight) in enumerate(weighted):
@@ -1159,7 +1268,7 @@ def build(database):
                 )
             )
             left -= share
-            account = by_code.get(str(line.get("AccountCode", "")), {})
+            account = by_code.get(str(line.get("AccountCode", "")), fallback)
             add(date, share, account, contact, line.get("Description", ""), sales_kind=sales_kind)
 
     invoices = {r["InvoiceID"]: r for r in records(db, "Invoices")}
@@ -1180,7 +1289,9 @@ def build(database):
         account = by_id.get(other.get("AccountID"), {})
         amount = cents(row.get("Amount")) * (-1 if a else 1)
         name = account.get("Name", other.get("Name", "")).strip()
-        family = loan_codes.get(str(account.get("Code", "")))
+        family = loan_codes.get(str(account.get("Code") or ""))
+        if not family and account.get("BankAccountType") == "CREDITCARD":
+            family = name
         gross(date_of(row), amount)
         add(
             date_of(row),
@@ -1247,6 +1358,7 @@ def build(database):
                 "source_invoice_id": ref.get("InvoiceID"),
                 "is_reconciled": row.get("IsReconciled"),
             },
+            payment_type=kind,
         )
     result = []
     for line in leaves.values():
@@ -1266,7 +1378,7 @@ def build(database):
     sales_lines = [n for n in result if n.get("sales_kind")]
     result = [n for n in result if not n.get("sales_kind")]
     for scope, label in [
-        ("recurring", "Scheduled recurring receipts"),
+        ("recurring", "Recurring service receipts" if all_recurring_sales else "Scheduled recurring receipts"),
         ("non_recurring", "Non-recurring invoice receipts"),
         ("other", "Other recorded receipts"),
     ]:
@@ -1309,8 +1421,7 @@ def build(database):
             }
         )
     # Private deployment classifications retain stable row IDs across upgrades.
-    from runtime import config
-    for override in config().get('xero', {}).get('row_reclassifications', []):
+    for override in settings.get('row_reclassifications', []):
         for line in result:
             parent = nodes.get(line.get('parent'), {})
             if (line.get('account_code') == override.get('account_code')
@@ -1326,7 +1437,11 @@ def build(database):
             used.add(parent)
             parent = nodes[parent].get("parent")
     nodes = {id: n for id, n in nodes.items() if id in used}
-    recurring = recurring_sales(db, as_of)
+    recurring = recurring_sales(
+        db, as_of, all_recurring_sales, cancelled_contacts,
+        settings.get("customer_receipt_days", {}),
+        settings.get("recurring_billing_average_months", 1),
+    )
     # Borrowing stock is kept separate from repayment cash flows.
     _, balance_report = latest_report(db, "BalanceSheet")
     loan_balances = defaultdict(int)
@@ -1355,14 +1470,14 @@ def build(database):
             except Exception:
                 pass
     for account in accounts:
-        if (
-            account.get("Type") == "BANK"
-            and str(account.get("Code", "")) in loan_codes
-            and account.get("AccountID") not in selected
-        ):
-            name = account.get("Name", "").strip()
-            if name in bank:
-                loan_balances[loan_codes[str(account["Code"])]] += max(0, -bank[name])
+        if account.get("Type") != "BANK" or account.get("AccountID") in selected:
+            continue
+        name = account.get("Name", "").strip()
+        family = loan_codes.get(str(account.get("Code") or ""))
+        if not family and account.get("BankAccountType") == "CREDITCARD":
+            family = name
+        if family and name in bank:
+            loan_balances[family] += max(0, -bank[name])
     # A cleared/debit borrowing account cannot imply fresh borrowing or repayments.
     # Keep all historical cash and respect any explicit user rule in the forecast.
     for line in result:
@@ -1447,7 +1562,11 @@ def build(database):
         "sales_basis": {
             "recurring_group": "sales:recurring",
             "non_recurring_group": "sales:non_recurring",
-            "classification": "Recurring invoice receipts are linked to Xero invoices with a RepeatingInvoiceID. Arbitrary invoices and other receipts never establish an automatic recurring baseline.",
+            "classification": (
+                "All customer invoices are recurring service income. The future baseline uses the configured complete billing months for recently paying customers and excludes cancelled accounts."
+                if all_recurring_sales else
+                "Recurring invoice receipts are linked to Xero invoices with a RepeatingInvoiceID. Arbitrary invoices and other receipts never establish an automatic recurring baseline."
+            ),
         },
         "cash_history": cash_history,
         "history_accounts": sorted(CASH_NAMES | HISTORICAL_CASH_NAMES),

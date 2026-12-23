@@ -147,7 +147,7 @@
             'month',
             'required',
           ) +
-          '<button type="button" id="use-xero-run-rate">Use active Xero run rate</button><p class="muted income-help">The baseline stays fixed until you edit it. Growth is added once per month; invoice payment dates do not shift money between future months.</p>';
+          '<button type="button" id="use-xero-run-rate">Use current recurring run rate</button><p class="muted income-help">The baseline stays fixed until you edit it. Growth is added once per month; invoice payment dates do not shift money between future months.</p>';
       if (id === 'sales:non_recurring' && !productControlled)
         html +=
           input(

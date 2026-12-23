@@ -282,7 +282,8 @@
       baseMonth = (rule.anchor || rule.growth_anchor || snapshot.as_of).slice(0, 7),
       hasPipeline = snapshot.plexus?.synced_at && m.pipeline_mode && m.pipeline_mode !== 'assumptions';
     let balance = cents(
-      rule.base ?? (snapshot.recurring_sales?.templates || []).reduce((s, t) => s + monthlyTemplate(t), 0),
+      rule.base ?? ((snapshot.recurring_sales?.templates || []).reduce((s, t) => s + monthlyTemplate(t), 0) +
+        (snapshot.recurring_sales?.external_billing?.run_rate || 0)),
     );
     // Progress services already represented by an active Xero template are deferred until
     // their actual billing month, instead of being counted once in the base and again at install.

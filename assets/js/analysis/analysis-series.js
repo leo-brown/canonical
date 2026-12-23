@@ -12,10 +12,10 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Analysis, Accounts, Spending, ModelColours) {
   'use strict';
   const balanceIds = new Set(['cash', 'cash-total', 'cash-reserve', 'financing']);
-  const overviewIds = new Set(['revenue', 'expenditure', 'payments', ...balanceIds]);
+  const overviewIds = new Set(['revenue', 'expenditure', 'payments', 'payroll', 'drawings', ...balanceIds]);
   const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
   const accountId = id => typeof id === 'string' && id.startsWith('bank-');
-  const canSmooth = id => ['revenue', 'expenditure', 'payments'].includes(id) || spendingId(id);
+  const canSmooth = id => ['revenue', 'expenditure', 'payments', 'payroll', 'drawings'].includes(id) || spendingId(id);
   const canToggle = id => overviewIds.has(id) || spendingId(id) || accountId(id) || (typeof id === 'string' && id.startsWith('loan-model-'));
   const categoryPrefix = 'spend-category-';
   const categoryId = key => categoryPrefix + key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
@@ -33,10 +33,11 @@
     const personal = actuals.provider === 'monzo' && actuals.workspace_preset === 'personal';
     const cash = Accounts.cashPosition(actuals, model);
     const accounts = Accounts.closing(actuals, model);
+    const dividendCodes = actuals.director_pay_basis?.dividend_codes || [];
     const mortgagePayments = personal ? Analysis.financingPayments(model, node => Spending.isMortgage(node, model.map)).netValues : null;
     const otherPayments = personal ? Analysis.financingPayments(model, node => !Spending.isMortgage(node, model.map)).netValues : null;
     const financingPayments = personal ? mortgagePayments.map((value, i) => Number.isFinite(value) && Number.isFinite(otherPayments[i]) ? Math.round((value + otherPayments[i]) * 100) / 100 : null)
-      : Analysis.financingPayments(model).netValues;
+      : Analysis.financingPayments(model, undefined, dividendCodes).netValues;
     const reimbursed = [...model.map.values()].some(node => node.reimbursement_of);
     const masked = values => Accounts.combined(actuals, model, values);
     const line = (id, label, values, color) => ({ id, label, values, ...(color ? { color } : {}) });
@@ -45,6 +46,12 @@
       line('expenditure', 'Expenditure', masked(Analysis.expenditure(model, financingPayments))),
       line('payments', reimbursed ? 'Financing payments (net)' : 'Financing payments', masked(financingPayments)),
     ];
+    if (!personal) {
+      const payroll = Analysis.cashPaid(model, node => Analysis.payrollCash(node, model.map, actuals.director_pay_basis?.accounts || {}));
+      const drawings = Analysis.cashPaid(model, node => Analysis.directorDrawings(node, model.map, dividendCodes));
+      if (payroll.present) flow.push(line('payroll', 'Payroll cash', masked(payroll.values), '#b76a28'));
+      if (drawings.present) flow.push(line('drawings', 'Director drawings', masked(drawings.values), '#8750ad'));
+    }
     const cashLabel = cash.hasReserves ? 'Cash' : accounts.length === 1 ? accounts[0].name : accounts.length ? 'Total closing cash' : 'Closing cash';
     const balances = [line('cash', cashLabel, cash.available)];
     if (cash.hasReserves) balances.push(

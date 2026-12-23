@@ -234,6 +234,7 @@ if (!defined('CASHFLOW_ROOT')) {
   ><details id="service-churn-review" class="sales-history" hidden></details
   ><details id="sales-history" class="sales-history"></details
   ><details id="recurring-unpaid" class="recurring-unpaid"></details
+  ><details id="external-billing" class="source-schedules" hidden></details
   ><details class="source-schedules" data-view-key="source-schedules"
     ><summary>Active Xero repeating schedules</summary
     ><div class="recurring-controls"

@@ -3,8 +3,9 @@
 const form = document.getElementById('settings-form'),
   fields = document.getElementById('settings-fields'),
   status = document.getElementById('settings-status');
-let revision = 0, moduleNames = [], savedMonzo = {};
+let revision = 0, moduleNames = [], savedMonzo = {}, savedXero = {};
 const callbackResult = new URLSearchParams(location.search).get('monzo');
+const xeroCallbackResult = new URLSearchParams(location.search).get('xero');
 const callbackMessages = {
   connected: 'Monzo connected. Approve access in the Monzo app to start importing history.',
   invalid: 'Authorisation expired or was cancelled. Start Connect Monzo again and complete the browser flow in the same browser.',
@@ -102,9 +103,11 @@ function render(data) {
   if (['queued', 'running', 'paused'].includes(monzo.job)) followMonzoStatus();
   form.elements.client_secret.value = '';
   form.elements.api_key.value = '';
-  document.getElementById('xero-connection').textContent = data.xero.secret_configured
-    ? 'Client secret saved securely.'
-    : 'No client secret saved.';
+  savedXero = data.xero;
+  form.elements.xero_auth_mode.value = data.xero.auth_mode || 'client_credentials';
+  form.elements.xero_redirect_uri.value = data.xero.redirect_uri || '';
+  renderXeroMode();
+  document.getElementById('xero-connect').textContent = data.xero.connected ? 'Reconnect Xero' : 'Connect Xero';
   document.getElementById('plexus-connection').textContent = data.plexus.key_configured
     ? 'API key saved securely.'
     : 'No API key saved.';
@@ -135,6 +138,8 @@ async function saveSettings() {
         client_id: value('client_id'),
         primary_bank_id: value('primary_bank_id'),
         client_secret: value('client_secret'),
+        auth_mode: value('xero_auth_mode'),
+        redirect_uri: value('xero_redirect_uri'),
         report_start: value('report_start'),
         max_calls: Number(value('max_calls')),
         pause_seconds: Number(value('pause_seconds')),
@@ -167,6 +172,9 @@ request()
     render(data);
     status.textContent = '';
     if (callbackMessages[callbackResult] && (callbackResult !== 'connected' || !data.monzo?.status)) monzoStatus.textContent = callbackMessages[callbackResult];
+    if (xeroCallbackResult) document.getElementById('xero-oauth-status').textContent = xeroCallbackResult === 'connected'
+      ? 'Xero connected. Check the organisation above, then request the first import from the dashboard.'
+      : 'Xero could not complete authorisation. Check the saved credentials and registered callback URL, then reconnect.';
   })
   .catch((error) => {
     status.textContent = error.message;
@@ -174,6 +182,57 @@ request()
 
 form.elements.workspace_preset.addEventListener('change', () => {
   for (const name of Object.keys(featureLabels)) form.elements[name + '_enabled'].checked = (name === 'household') === (form.elements.workspace_preset.value === 'personal');
+});
+
+function renderXeroMode() {
+  const oauth = form.elements.xero_auth_mode.value === 'oauth';
+  document.getElementById('xero-redirect-label').hidden = !oauth;
+  document.getElementById('xero-oauth-actions').hidden = !oauth;
+  if (oauth && !form.elements.xero_redirect_uri.value && location.protocol === 'https:') {
+    form.elements.xero_redirect_uri.value = new URL('oauth/xero_callback.php', location.href).href;
+  }
+  document.getElementById('xero-connection').textContent = oauth
+    ? (savedXero.connected ? 'Connected to ' + savedXero.tenant_name + '. Tokens renew automatically.'
+      : savedXero.secret_configured ? 'Client credentials saved. Connect Xero to authorise read-only access.' : 'Enter your web app client ID and secret.')
+    : savedXero.secret_configured ? 'Client secret saved securely.' : 'No client secret saved.';
+}
+form.elements.xero_auth_mode.addEventListener('change', renderXeroMode);
+
+document.getElementById('xero-connect').addEventListener('click', async () => {
+  const message = document.getElementById('xero-oauth-status');
+  const button = document.getElementById('xero-connect');
+  if (!form.elements.xero_enabled.checked) {
+    message.textContent = 'Enable the Xero module above first.';
+    return;
+  }
+  if (!form.elements.client_id.value.trim()) {
+    message.textContent = 'Enter the Client ID from your Xero developer app first.';
+    form.elements.client_id.focus();
+    return;
+  }
+  if (!form.elements.client_secret.value.trim() && !savedXero.secret_configured) {
+    message.textContent = 'Enter the Client Secret from your Xero developer app first.';
+    form.elements.client_secret.focus();
+    return;
+  }
+  if (!form.elements.xero_redirect_uri.value.trim()) {
+    message.textContent = 'Enter the redirect URI registered for this Xero app.';
+    form.elements.xero_redirect_uri.focus();
+    return;
+  }
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  message.textContent = 'Saving credentials and opening Xero…';
+  try {
+    await saveSettings();
+    const data = await providerAction('xero-connect');
+    location.assign(data.url);
+  } catch (error) {
+    button.disabled = false;
+    message.textContent = error.message;
+  } finally {
+    button.removeAttribute('aria-busy');
+  }
 });
 
 function temporaryTokenStatus(monzo) {
@@ -279,19 +338,19 @@ document.getElementById('monzo-reserve-save').addEventListener('click', async ()
   const message = document.getElementById('monzo-reserve-status');
   button.disabled = true;
   try {
-    const result = await monzoAction('monzo-reconciliation', { action:'reserve_pots', revision:reserveRevision, reserves:reserveDraft });
+    const result = await providerAction('monzo-reconciliation', { action:'reserve_pots', revision:reserveRevision, reserves:reserveDraft });
     reserveRevision = result.revision; reserveDirty = false;
     message.textContent = 'Reserved pots saved. Available cash updates shortly.';
   } catch (error) { message.textContent = error.message; button.disabled = false; }
 });
-async function monzoAction(action, payload = {}) {
+async function providerAction(action, payload = {}) {
   const url = new URL(form.dataset.api, location.href);
   url.searchParams.set('api', action);
   const response = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: {
     'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content,
   }, body: JSON.stringify(payload) });
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || 'Monzo request failed.');
+  if (!response.ok) throw Error(data.error || 'Provider request failed.');
   return data;
 }
 const monzoStatus = document.getElementById('monzo-status');
@@ -317,7 +376,7 @@ document.getElementById('monzo-connect').addEventListener('click', async () => {
     await saveSettings();
     button.disabled = true;
     monzoStatus.textContent = 'Opening Monzo authorisation…';
-    const data = await monzoAction('monzo-connect');
+    const data = await providerAction('monzo-connect');
     location.assign(data.url);
   } catch (error) {
     button.disabled = false;
@@ -343,7 +402,7 @@ document.getElementById('monzo-playground').addEventListener('click', async () =
   try {
     await saveSettings();
     button.disabled = true;
-    const result = await monzoAction('monzo-playground', {access_token: token});
+    const result = await providerAction('monzo-playground', {access_token: token});
     form.elements.monzo_playground_token.value = '';
     temporaryStatus.textContent = 'Temporary token saved. ' + (result.message || 'Import queued.');
     render(await request());
@@ -354,15 +413,15 @@ document.getElementById('monzo-playground').addEventListener('click', async () =
   } finally { button.disabled = false; button.removeAttribute('aria-busy'); }
 });
 document.getElementById('monzo-playground-forget').addEventListener('click', async () => {
-  try { render(await monzoAction('monzo-playground-forget')); }
+  try { render(await providerAction('monzo-playground-forget')); }
   catch (error) { document.getElementById('monzo-temporary-status').textContent = error.message; }
 });
 document.getElementById('monzo-sync').addEventListener('click', async () => {
-  try { await saveSettings(); const data = await monzoAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }
+  try { await saveSettings(); const data = await providerAction('refresh'); monzoStatus.textContent = data.message || 'Monzo update requested.'; followMonzoStatus(); }
   catch (error) { monzoStatus.textContent = error.message; }
 });
 document.getElementById('monzo-disconnect').addEventListener('click', async () => {
-  try { render(await monzoAction('monzo-disconnect')); }
+  try { render(await providerAction('monzo-disconnect')); }
   catch (error) { monzoStatus.textContent = error.message; }
 });
 

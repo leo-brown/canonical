@@ -17,18 +17,53 @@
         minimum < 0 ? closing.findIndex((v, i) => i > lowIndex && v > 0) : closing.findIndex((v) => v > 0);
     return { minimum, lowIndex, recoveryIndex };
   }
+  function directorDrawings(node, map, dividendCodes = []) {
+    if (node.kind !== 'line') return false;
+    if (/^manual:director:[^:]+:(dividend|interim)$/.test(node.id)) return true;
+    let matched = dividendCodes.includes(node.account_code), root;
+    for (let parent = node; parent; parent = map.get(parent.parent)) {
+      root = parent.id;
+      if (parent.id === 'financing:director-drawings' ||
+          /\b(?:director drawings|dividends?)\b/i.test(parent.label || '')) matched = true;
+    }
+    return matched && ['financing', 'operating', 'people_tax'].includes(root);
+  }
+
+  function payrollCash(node, map, accounts = {}) {
+    if (node.kind !== 'line') return false;
+    if (/^manual:director:[^:]+:paye$/.test(node.id)) return true;
+    let parent = node;
+    while (parent.parent && map.has(parent.parent)) parent = map.get(parent.parent);
+    if (parent.id !== 'people_tax') return false;
+    const name = accounts[node.account_code]?.name || node.label || '';
+    return /\b(?:wages?|salar(?:y|ies)|payroll|directors?['’]? remuneration)\b/i.test(name) &&
+      !/\b(?:tax|national insurance|pension|student loan|deductions?)\b/i.test(name);
+  }
+
+  // Positive figures are net cash paid; refunds reduce the displayed amount.
+  function cashPaid(model, include) {
+    const rows = [...model.map.values()].filter(node => node.kind === 'line' && include(node));
+    const cents = value => Math.round(Math.abs(value || 0) * 100) * Math.sign(value || 0);
+    return {
+      present: rows.length > 0,
+      values: model.months.map((_, i) => rows.reduce((sum, node) =>
+        sum - cents(model.values.get(node.id)?.[i]), 0) / 100),
+    };
+  }
+
   /** Gross borrowing cash outflows, before advances can net off repayments.
    * Use the adjusted leaf rows once: schedules and principal balances describe
    * the same money, so adding them again would double-count interest/payoffs.
    */
-  function financingPayments(model, include = () => true) {
+  function financingPayments(model, include = () => true, dividendCodes = []) {
     const cents = (value) => Math.round((Math.abs(value) + Number.EPSILON) * 100) * Math.sign(value),
       totals = model.months.map(() => 0),
       reimbursements = model.months.map(() => 0),
       unknown = new Set(),
       offers = new Map((model.financingModels || []).map((offer) => [offer.id, offer]));
     for (const node of model.map.values()) {
-      if (node.kind !== 'line' || node.director_commitment_id || !include(node)) continue;
+      if (node.kind !== 'line' || node.director_commitment_id || !include(node) ||
+          directorDrawings(node, model.map, dividendCodes)) continue;
       if (node.reimbursement_of) {
         const actual = model.actualValues?.get(node.id) || [], future = model.forecastValues?.get(node.id) || [];
         model.months.forEach((_, i) => { reimbursements[i] += cents(actual[i] || 0) + cents(future[i] || 0); });
@@ -183,5 +218,5 @@
       zero: y(0),
     };
   }
-  return { summarize, financingPayments, expenditure, loanMilestone, chart };
+  return { summarize, financingPayments, expenditure, loanMilestone, chart, directorDrawings, payrollCash, cashPaid };
 });

@@ -23,7 +23,7 @@
         const current = data.accounts.find((a) => a.id === data.bank),
           all = data.bank === 'all',
           main = CanonicalLedger.primaryBank(actuals, data.accounts),
-          dd = data.accounts.find((a) => a.name === 'Direct Debit - GBP'),
+          dd = CanonicalLedger.directDebitAccount(actuals, data.accounts),
           past = statement.last <= actuals.as_of,
           projected = statement.projectedBookClosing,
           projectedOpening = !statement.history && model.months[0] + '-01' > actuals.as_of,
@@ -31,7 +31,7 @@
           openingLabel = (projectedOpening ? 'Projected opening' : 'Opening balance') + ' · ' + scope,
           openingBreakdown = all && !statement.history && !projectedOpening
             ? data.accounts.filter((a) => a.current).map((a) =>
-                (a.name === 'Direct Debit - GBP' ? 'Direct Debit holding account' : a.name) + ': ' + money(a.balance),
+                (a.id === dd?.id ? 'Direct Debit holding account' : a.name) + ': ' + money(a.balance),
               ).join(' · ')
             : '';
         const settlement = CanonicalLedger.directDebitSettlements(actuals, dd),

@@ -46,7 +46,7 @@ with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
                     'Start with [deployment and configuration](docs/DEPLOYMENT.md). '
                     'PHP, browser assets and the Python bank integrations ship together; '
                     'all credentials, financial rules, provider caches and evidence stay in external private storage.\n\n'
-                    'The Settings page supports Monzo OAuth and temporary API Playground imports, Xero Custom Connection and optional Plexus settings. '
+                    'The Settings page supports Monzo OAuth and temporary API Playground imports, Xero client credentials or standard OAuth, and optional Plexus settings. '
                     'No provider calls occur when settings are saved.\n\n'
                     'This production bundle excludes development tests, tenant data and the legacy v1 dashboard. '
                     'Keep your development checkout for regression checks. MANIFEST.json contains source checksums.\n').encode()

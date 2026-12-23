@@ -10,6 +10,7 @@ function cf_dispatch_api($csrf): void
         'settings',
         'modules',
         'monzo-connect',
+        'xero-connect',
         'monzo-disconnect',
         'monzo-playground',
         'monzo-playground-forget',
@@ -175,6 +176,9 @@ function cf_api_post(string $api): void
             break;
         case 'monzo-connect':
             cf_monzo_start();
+            break;
+        case 'xero-connect':
+            cf_xero_start();
             break;
         case 'monzo-playground':
             cf_monzo_playground_import();

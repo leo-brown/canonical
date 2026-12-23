@@ -72,14 +72,29 @@
             .join('') || '<tr><td colspan="5">No schedules match.</td></tr>'
         }</tbody>`;
       $('more-recurring').hidden = rows.length <= state.recurringLimit;
+      const external = data?.external_billing,
+        billing = $('external-billing');
+      billing.hidden = !external;
+      if (external) {
+        billing.innerHTML =
+          `<summary>Current billing customers · ${money(external.run_rate)} / month</summary><p>${esc(external.basis)} Billing period ${esc(monthName(external.billing_periods?.[0] || external.billing_month))} – ${esc(monthName(external.billing_month))}. ${external.cancelled.length ? 'Cancelled accounts: ' + esc(external.cancelled.join(', ')) + '.' : ''}</p><div class="table-scroll recurring-scroll"><table><thead><tr><th scope="col">Customer</th><th scope="col">Average monthly billed amount</th><th scope="col">Last receipt</th><th scope="col">Payment timing</th></tr></thead><tbody>${external.customers.map((c) =>
+            `<tr><th scope="row">${esc(c.customer)}</th><td>${precise.format(c.amount)}</td><td>${dateName(c.last_payment)}</td><td>${Number.isInteger(c.payment_days) ? c.payment_days + ' days after invoice' : 'Xero invoice terms'}</td></tr>`
+          ).join('') || '<tr><td colspan="4">No current paying customers for this billing period.</td></tr>'}</tbody></table></div>`;
+      }
       const known = data?.open_invoices || [];
       $('recurring-unpaid').innerHTML =
-        `<summary>Known unpaid invoices · ${money(known.reduce((sum, i) => sum + i.amount, 0))}</summary><p>Future months use the monthly income assumptions above. These invoices are shown for reference and are not added again on top of the recurring baseline. Use a month uplift for extra receipts.</p><div class="reconciliation-table-scroll"><table class="reconciliation-table"><thead><tr><th>Customer</th><th>Expected payment</th><th>Amount</th><th>Type</th></tr></thead><tbody>${known.map((i) => `<tr><th scope="row">${esc(i.customer || i.reference || 'Invoice')}<small>${esc(i.reference || '')}</small></th><td>${dateName(i.due)}</td><td>${precise.format(i.amount)}</td><td>${i.recurring ? 'Recurring invoice already issued' : 'Non-recurring invoice'}</td></tr>`).join('')}</tbody></table></div>`;
+        `<summary>Known unpaid invoices · ${money(known.reduce((sum, i) => sum + i.amount, 0))}</summary><p>Future months use the monthly income assumptions above. These invoices are shown for reference and are not added again on top of the recurring baseline. Use a month uplift for extra receipts.</p><div class="reconciliation-table-scroll"><table class="reconciliation-table"><thead><tr><th>Customer</th><th>Expected payment</th><th>Amount</th><th>Type</th></tr></thead><tbody>${known.map((i) => `<tr><th scope="row">${esc(i.customer || i.reference || 'Invoice')}<small>${esc(i.reference || '')}</small></th><td>${dateName(i.due)}${i.xero_due ? `<small>Xero due ${dateName(i.xero_due)}</small>` : ''}</td><td>${precise.format(i.amount)}</td><td>${i.forecast_excluded ? 'Cancelled account · excluded from forecast' : i.recurring ? 'Recurring invoice already issued' : 'Non-recurring invoice'}</td></tr>`).join('')}</tbody></table></div>`;
       $('recurring-unpaid').hidden = !known.length;
       const overdue = data?.overdue_invoices;
+      const sourceBasis = external
+        ? 'The imported recurring run rate averages the selected complete billing months for current paying customers and includes any active Xero schedules.'
+        : 'The imported recurring run rate uses active Xero schedules.';
+      const baselineBasis = Number.isFinite(recurring.base)
+        ? `Saved monthly baseline ${money(recurring.base)} from ${monthName((recurring.anchor || state.actuals.as_of).slice(0, 7))}. ${recurring.note || ''}`.trim() + ' ' + sourceBasis
+        : sourceBasis;
       $('recurring-basis').textContent =
         (data?.complete
-          ? 'The recurring baseline is a monthly run rate from active Xero schedules. Payment-date timing is averaged for full future months. The monthly increase is cumulative; known schedule end dates reduce the run rate from the following month. Installation income uses the number of installs × the fee. Both assumptions and dated uplifts are editable; non-recurring invoices never set the recurring baseline.'
+          ? baselineBasis + ' Payment-date timing is averaged for full future months. The monthly increase is cumulative; known schedule end dates reduce the run rate from the following month. Installation income uses the number of installs × the fee. Both assumptions and dated uplifts are editable.'
           : 'Repeating schedules have not been imported yet. Update Xero data to load them.') +
         (overdue?.amount
           ? ` ${money(overdue.amount)} of overdue sales invoices needs collection review and is kept outside the automatic forecast.`

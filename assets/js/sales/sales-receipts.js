@@ -115,6 +115,7 @@
     for (const invoice of (plan.cash_timing
       ? data.all_open_invoices || data.open_invoices
       : data.open_invoices) || []) {
+      if (invoice.forecast_excluded) continue;
       const timing = timingMath.receipt(invoice.date || invoice.due, invoice.due, plan.cash_timing),
         series = invoice.recurring ? result.known_invoices : result.non_recurring,
         details = {sales_kind: invoice.recurring ? 'recurring' : 'non_recurring',
@@ -147,7 +148,8 @@
     return round(
       (snapshot.recurring_sales?.templates || [])
         .filter((template) => !template.end || template.end >= month + '-01')
-        .reduce((sum, template) => sum + monthlyAmount(template), 0),
+        .reduce((sum, template) => sum + monthlyAmount(template), 0) +
+        (snapshot.recurring_sales?.external_billing?.run_rate || 0),
     );
   }
 
@@ -175,6 +177,24 @@
       base = recurringRule.base ?? recurringRunRate(snapshot, baseMonth),
       installs = (installationRule.units ?? 0) * (installationRule.unit_price ?? 0);
     const known = recurringSchedule(snapshot, [current], plan, allocation);
+    // A dated unpaid external invoice replaces that customer's average receipt
+    // in its expected payment month. This keeps the regular bill counted once.
+    const externalAdjustments = new Map();
+    if (recurringRule.base == null) {
+      const external = snapshot.recurring_sales?.external_billing;
+      for (const customer of external?.customers || []) {
+        if (!Number.isInteger(customer.payment_days)) continue;
+        const byMonth = new Map();
+        for (const invoice of snapshot.recurring_sales?.open_invoices || []) {
+          if (invoice.contact_id !== customer.contact_id || invoice.forecast_excluded || !invoice.due) continue;
+          const month = invoice.due.slice(0, 7);
+          const amount = Math.max(0, cents(invoice.amount) - (allocation.used.get(invoice.id) || 0));
+          byMonth.set(month, (byMonth.get(month) || 0) + amount);
+        }
+        for (const [month, amount] of byMonth)
+          externalAdjustments.set(month, (externalAdjustments.get(month) || 0) + amount - cents(customer.amount));
+      }
+    }
     const nonActual = snapshot.nodes
       .filter((node) => node.sales_kind === 'non_recurring')
       .reduce((sum, node) => sum + (node.history?.[current] || 0), 0);
@@ -208,6 +228,7 @@
                 0,
                 base -
                   stopped +
+                  (externalAdjustments.get(month) || 0) / 100 +
                   salesMath.tariffAdjustment(snapshot, plan.sales_model?.vat_rate ?? 20, baseMonth, month),
               ),
             ),

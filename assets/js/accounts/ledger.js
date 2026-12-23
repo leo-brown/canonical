@@ -51,14 +51,18 @@
       reported_confirmed: pack.reported_confirmed,
     };
   }
+  function directDebitAccount(actuals, accounts) {
+    const id = actuals.direct_debit_settlements?.bank_id;
+    return accounts.find((a) => id ? a.id === id : a.name === 'Direct Debit - GBP');
+  }
   function primaryBank(actuals, accounts) {
     if (actuals.primary_bank_id) {
       const account = accounts.find((a) => a.id === actuals.primary_bank_id && a.current);
       if (!account) throw Error('The configured main cash account is unavailable. Check Settings.');
       return account;
     }
-    const dd = actuals.direct_debit_settlements?.bank_id;
-    return accounts.find((a) => a.current && a.id !== dd && a.name !== 'Direct Debit - GBP');
+    const dd = directDebitAccount(actuals, accounts);
+    return accounts.find((a) => a.current && a.id !== dd?.id);
   }
   // Index each immutable payment list once per ledger build. Keep the original
   // order within a month so penny totals and stable transaction IDs stay identical.
@@ -105,7 +109,7 @@
       saved = cache.get(model);
     if (saved?.key === key && saved.actuals === actuals && saved.plan === plan) return saved.rows;
     const main = primaryBank(actuals, accounts),
-      dd = accounts.find((a) => a.name === 'Direct Debit - GBP');
+      dd = directDebitAccount(actuals, accounts);
     if (!main) throw Error('The main cash account is unavailable.');
     const out = [],
       models = new Map((model.financingModels || []).map((m) => [m.id, m])),
@@ -308,7 +312,7 @@
           rule_id: null,
           charge_date: p.charge_date || null,
           note: p.confirmed
-            ? 'Reported confirmed payout; this cash is already recorded in Direct Debit - GBP.'
+            ? 'Reported confirmed payout; this cash is already recorded in the Direct Debit holding account.'
             : 'Estimated payout two England and Wales business days after a recorded Direct Debit charge; this is already existing cash.',
         };
       out.push(
@@ -369,7 +373,7 @@
       if (first > actuals.as_of) {
         const total = model.opening[0],
           balances = new Map(data.accounts.map((a) => [a.id, cents(a.balance)])),
-          dd = data.accounts.find((a) => a.name === 'Direct Debit - GBP');
+          dd = directDebitAccount(actuals, data.accounts);
         if (dd) {
           let balance = balances.get(dd.id);
           for (const parts of model.receiptParts?.values() || [])
@@ -473,5 +477,5 @@
       paid,
     };
   }
-  return { forecast, statement, directDebitSettlements, primaryBank };
+  return { forecast, statement, directDebitSettlements, directDebitAccount, primaryBank };
 });

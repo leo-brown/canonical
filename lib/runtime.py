@@ -35,7 +35,7 @@ def xero_settings(directory=None):
     parser = configparser.ConfigParser(interpolation=None)
     settings = config().get('xero')
     if settings is not None and (directory is None or Path(directory) == XERO):
-        parser['xero'] = {k: str(v) for k,v in settings.items() if k in ['client_id','client_secret','report_start','pause_seconds','max_calls']}
+        parser['xero'] = {k: str(v) for k,v in settings.items() if k in ['client_id','client_secret','report_start','pause_seconds','max_calls','auth_mode','redirect_uri']}
     else:
         with (Path(directory or XERO) / 'settings.ini').open() as stream:
             parser.read_file(stream)

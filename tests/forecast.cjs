@@ -23,6 +23,21 @@ assert.equal(completeHistory.projectedClosing,1000);
 assert.deepEqual(completeHistory.rows.map(row=>row.id),['payment']);
 assert.equal(JSON.stringify({source,plan}),before);
 for(const test of Checks.regressions())test.run();
+const configuredBanks = [{id:'dd',name:'Collections',current:true},{id:'main',name:'Current',current:true}];
+const configuredSnapshot = {direct_debit_settlements:{bank_id:'dd'}};
+assert.equal(L.directDebitAccount(configuredSnapshot, configuredBanks).id,'dd');
+assert.equal(L.primaryBank(configuredSnapshot, configuredBanks).id,'main');
+const externalBilling = {as_of:'2026-12-23',recurring_sales:{templates:[],external_billing:{run_rate:120}}};
+assert.equal(R.recurringRunRate(externalBilling),120);
+const SalesReceipts=require('../assets/js/sales/sales-receipts.js');
+const delayedInvoice={as_of:'2026-12-23',nodes:[],recurring_sales:{
+  templates:[],external_billing:{run_rate:120,customers:[{contact_id:'c',amount:120,payment_days:45}]},
+  open_invoices:[{id:'inv',contact_id:'c',date:'2026-11-30',due:'2027-01-14',amount:100,recurring:true}]
+}};
+const income=SalesReceipts.monthlyIncome(delayedInvoice,{rules:{}},['2026-12','2027-01','2027-02']);
+assert.deepEqual(income.recurring,[0,10000,12000]);
+
+
 console.log('PASS: generic income/expense forecast, dated ledger, immutable input and built-in financial regressions.');
 
 // Tracked mortgage terms use lender instalments for principal, external funding for bank cash.

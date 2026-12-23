@@ -108,6 +108,9 @@
           (accountBalances.length ? 'Account lines show month-end bank balances. Forecast cash is assigned to the main account. Combined history starts ' + dateName(actuals.monzo_history_from) + '.' : baseBasis) +
           (hasReserves ? ' Cash excludes reserves, held aside at their latest balance. Cash including reserves shows the consolidated bank balance.' : '') +
           ' Expenditure covers spending, bills, tax, capital costs and net financing payments.' +
+          (chart.flow.some(line => line.id === 'payroll' || line.id === 'drawings')
+            ? ' Payroll cash shows cash paid as wages, salaries or director PAYE. Director drawings include dividend and DLA cash and are shown separately from financing repayments.'
+            : '') +
           (chart.personal ? ' Household combines everyday and family spending. Expenditure excl. property works removes capital costs.' : '') +
           (model.equityInfo
             ? ' Closing cash includes the full equity receipt; growth-budget allocations are tracked separately in the equity editor.'

@@ -54,6 +54,35 @@ assert.deepEqual(financeChart.all.find(line=>line.id==='spend-mortgages').values
 assert.deepEqual(financeChart.all.find(line=>line.id==='spend-financing').values,[25,30,35]);
 assert.deepEqual(financeChart.all.find(line=>line.id==='payments').values,[125,180,235]);
 
+// A company's drawings belong on their own chart line, separate from loan repayments.
+const companyMap = new Map([
+  ['sales',{id:'sales',kind:'group',parent:null,label:'Income'}],
+  ['financing',{id:'financing',kind:'group',parent:null,label:'Financing'}],
+  ['financing:director-drawings',{id:'financing:director-drawings',kind:'group',parent:'financing',label:'Director drawings'}],
+  ['director-dla',{id:'director-dla',kind:'line',parent:'financing:director-drawings',label:'Director drawings (DLA)'}],
+  ['director-refund',{id:'director-refund',kind:'line',parent:'financing:director-drawings',label:'Director funds returned'}],
+  ['manual:director:leo:dividend',{id:'manual:director:leo:dividend',kind:'line',parent:'financing',label:'Director dividend'}],
+  ['interest',{id:'interest',kind:'line',parent:'financing',label:'Loan interest'}],
+  ['people_tax',{id:'people_tax',kind:'group',parent:null,label:'Payroll and taxes'}],
+  ['wages',{id:'wages',kind:'line',parent:'people_tax',label:'Employee payments',account_code:'wage'}],
+  ['manual:director:leo:paye',{id:'manual:director:leo:paye',kind:'line',parent:'people_tax',label:'Director PAYE'}],
+  ['tax',{id:'tax',kind:'line',parent:'people_tax',label:'PAYE payable',account_code:'tax'}],
+  ['dividend-income',{id:'dividend-income',kind:'line',parent:'sales',label:'Dividend income'}],
+]);
+const companyValues = new Map([
+  ['director-dla',[-100,-200,-300]],['director-refund',[20,0,0]],
+  ['manual:director:leo:dividend',[-50,-50,-50]],['interest',[-10,-11,-12]],
+  ['wages',[-200,-200,-200]],['manual:director:leo:paye',[-100,-100,-100]],
+  ['tax',[-25,-25,-25]],['people_tax',[-325,-325,-325]],['dividend-income',[100,100,100]],
+]);
+const company = Series.build({as_of:actuals.as_of,months:actuals.months,cash:400,
+  director_pay_basis:{accounts:{wage:{name:'Wages Payable - Payroll'},tax:{name:'PAYE Payable'}}}},
+  {...model,map:companyMap,values:companyValues,forecastValues:companyValues},debt);
+const companyLine = id => company.all.find(line=>line.id===id);
+assert.deepEqual(companyLine('drawings').values,[130,250,350]);
+assert.deepEqual(companyLine('payroll').values,[300,300,300]);
+assert.deepEqual(companyLine('payments').values,[10,11,12]);
+assert.deepEqual(companyLine('expenditure').values,[335,336,337]);
 const memory=new Map([['canonical.analysis.hidden-series.v1',JSON.stringify(['cash','financing'])]]);
 const storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
 let visibility=Series.visibility(storage);

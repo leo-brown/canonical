@@ -370,6 +370,32 @@ class ModuleApi(unittest.TestCase):
         payload['modules']['xero']={'enabled':True}
         self.assertEqual(self.request('settings',payload)[0],422)
 
+    def test_xero_standard_oauth_requires_consent_and_requests_read_only_scopes(self):
+        payload = {'revision': 0, 'company_name': 'Example workspace', 'modules': {'xero': {'enabled': True}},
+                   'xero': {'client_id': 'test', 'client_secret': 'synthetic-xero-secret', 'auth_mode': 'oauth',
+                            'redirect_uri': 'https://example.invalid/oauth/xero_callback.php', 'report_start': '2025-01-01',
+                            'pause_seconds': 2.5, 'max_calls': 150, 'primary_bank_id': ''},
+                   'plexus': {'base_url': '', 'api_key': '', 'account_id': ''}}
+        status, result = self.request('settings', payload)
+        self.assertEqual(status, 200, result)
+        self.assertFalse(result['modules']['xero']['active'])
+        self.assertFalse(result['xero']['connected'])
+        self.assertNotIn('synthetic-xero-secret', json.dumps(result))
+        self.assertEqual(self.request('refresh', {})[0], 409)
+        status, result = self.request('xero-connect', {})
+        self.assertEqual(status, 200, result)
+        from urllib.parse import parse_qs, urlparse
+        query = parse_qs(urlparse(result['url']).query)
+        self.assertEqual(urlparse(result['url']).netloc, 'login.xero.com')
+        self.assertEqual(query['redirect_uri'], [payload['xero']['redirect_uri']])
+        self.assertTrue(query['state'][0])
+        scopes = query['scope'][0].split()
+        self.assertIn('offline_access', scopes)
+        self.assertTrue(all(scope.endswith('.read') for scope in scopes if scope.startswith('accounting.')))
+        self.assertNotIn('accounting.journals.read', scopes)
+        self.assertNotIn('synthetic-xero-secret', result['url'])
+        self.assertFalse((self.work/'data/refresh-request.json').exists())
+
     def test_settings_control_readiness_and_preserve_secrets(self):
         payload={'revision':0,'company_name':'Example workspace',
                  'modules':{'xero':{'enabled':True},'plexus':{'enabled':True}},

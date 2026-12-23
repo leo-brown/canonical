@@ -2,6 +2,7 @@
 """Read Xero accounting data into a private SQLite cache."""
 import argparse
 import base64
+import calendar
 import configparser
 import datetime as dt
 import fcntl
@@ -20,6 +21,7 @@ import importlib.util
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 from runtime import XERO, STATE, config as deployment_config, xero_settings
 from valuation import report_specs as valuation_report_specs, publish as publish_valuation
+from xero_auth import access_token
 
 # Publish a derived snapshot after the retained provider cache is ready.
 def publish(db):
@@ -100,12 +102,38 @@ class Xero:
     def authenticate(self):
         if self.token.get('expires_at', 0) > time.time() + 120:
             return
+        if self.settings.get('auth_mode', 'client_credentials') == 'oauth':
+            token = access_token(self.settings, STATE, self.request, TOKEN_URL)
+            self.bind_tenant(token)
+            self.token = token
+            return
         raw = f"{self.settings['client_id']}:{self.settings['client_secret']}".encode()
         auth = base64.b64encode(raw).decode()
         token, _ = self.request(TOKEN_URL, {'Authorization': 'Basic ' + auth,
                                 'Content-Type': 'application/x-www-form-urlencoded'}, b'grant_type=client_credentials')
         token['expires_at'] = time.time() + token['expires_in']
+        bound = self.db.execute("SELECT value FROM meta WHERE name='oauth_organisation_id'").fetchone()
+        if bound:
+            organisation, _ = self.request(API + 'Organisation', {'Accept': 'application/json', 'Authorization': 'Bearer ' + token['access_token']})
+            self.calls += 1
+            if not any(org.get('OrganisationID') == bound[0] for org in organisation.get('Organisations', [])):
+                raise ValueError('Xero organisation differs from the retained cache.')
         self.token = token
+
+    def bind_tenant(self, token):
+        # Prevent a reconnect or a switch from legacy credentials mixing different organisations' caches.
+        existing = self.db.execute("SELECT value FROM meta WHERE name='oauth_tenant_id'").fetchone()
+        if existing and existing[0] != token['tenant_id']:
+            raise ValueError('Xero tenant differs from the retained cache.')
+        if not existing:
+            organisation = self.db.execute("SELECT payload FROM records WHERE feed='Organisation' LIMIT 1").fetchone()
+            if organisation and json.loads(organisation[0]).get('OrganisationID') != token['organisation_id']:
+                raise ValueError('Xero organisation differs from the retained cache.')
+            if not organisation and self.db.execute('SELECT 1 FROM records LIMIT 1').fetchone():
+                raise ValueError('Cannot verify the organisation of the retained cache.')
+            with self.db:
+                set_meta(self.db, 'oauth_tenant_id', token['tenant_id'])
+                set_meta(self.db, 'oauth_organisation_id', token['organisation_id'])
 
     def get(self, endpoint, params, since=None):
         if self.calls >= self.limit:
@@ -115,6 +143,8 @@ class Xero:
             raise Paused('Xero cooldown until ' + dt.datetime.fromtimestamp(float(cooldown[0]), dt.timezone.utc).isoformat())
         self.authenticate()
         headers = {'Accept': 'application/json', 'Authorization': 'Bearer ' + self.token['access_token']}
+        if self.settings.get('auth_mode', 'client_credentials') == 'oauth':
+            headers['Xero-tenant-id'] = self.token['tenant_id']
         if since:
             headers['If-Modified-Since'] = since
         time.sleep(max(0, self.pause - (time.monotonic() - self.last)))
@@ -131,7 +161,7 @@ class Xero:
 
 
 # Construct the report and transaction feed list for the requested history.
-def feeds(start):
+def feeds(start, db=None, today=None):
     invoices = ('invoices', 'transactions')
     payments = ('payments', 'transactions')
     banking = ('banktransactions', 'transactions')
@@ -150,14 +180,28 @@ def feeds(start):
                                  ('TrackingCategories', 'TrackingCategories', 'TrackingCategoryID')]:
         yield endpoint, key, ident, 'full', ('settings',), {}
     yield 'Journals', 'Journals', 'JournalID', 'offset', ('journals',), {}
-    baseline = start.replace(year=start.year + 1) - dt.timedelta(days=1)
-    today = dt.datetime.now(dt.timezone.utc).date()
-    for end in sorted({baseline, today}):
+    # All transaction feeds retain full history. Summary reports use bounded periods,
+    # and the latest Bank Summary must begin at the organisation's current financial
+    # year, because actuals.py reconciles its cash opening against that same year.
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    year_end = 12
+    if db is not None:
+        organisation = db.execute("SELECT payload FROM records WHERE feed='Organisation' LIMIT 1").fetchone()
+        if organisation:
+            year_end = int(json.loads(organisation[0]).get('FinancialYearEndMonth') or 12)
+    first_month = year_end % 12 + 1
+    current_start = dt.date(today.year if today.month >= first_month else today.year - 1, first_month, 1)
+    periods = []
+    if start < current_start:
+        next_year = start.replace(year=start.year + 1, day=min(start.day, calendar.monthrange(start.year + 1, start.month)[1]))
+        periods.append((start, min(next_year - dt.timedelta(days=1), current_start - dt.timedelta(days=1))))
+    periods.append((current_start, today))
+    for from_date, end in periods:
         for endpoint, scope, params in [
             ('BalanceSheet', 'balancesheet', {'date': end}),
             ('TrialBalance', 'trialbalance', {'date': end}),
-            ('ProfitAndLoss', 'profitandloss', {'fromDate': start if end == baseline else baseline + dt.timedelta(days=1), 'toDate': end}),
-            ('BankSummary', 'banksummary', {'fromDate': start if end == baseline else baseline + dt.timedelta(days=1), 'toDate': end}),
+            ('ProfitAndLoss', 'profitandloss', {'fromDate': from_date, 'toDate': end}),
+            ('BankSummary', 'banksummary', {'fromDate': from_date, 'toDate': end}),
         ]:
             yield f'Reports/{endpoint}', 'Reports', None, 'report', ('reports.' + scope, 'reports'), params
 
@@ -283,7 +327,7 @@ def main():
             xero = Xero(config['xero'], db)
             paused = False
             try:
-                for spec in feeds(dt.date.fromisoformat(config['xero']['report_start'])):
+                for spec in feeds(dt.date.fromisoformat(config['xero']['report_start']), db):
                     try:
                         sync_feed(db, xero, spec, args.full)
                     except HttpFailure as error:
