@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text())
-RECONCILIATION_VERSION = 15
+RECONCILIATION_VERSION = 16
 
 
 # Map legacy category identifiers to the current catalogue before comparing or storing a decision.
@@ -70,6 +70,7 @@ def classify(row, state, catalog):
     row.pop('reconciliation_source_label', None)
     row.pop('reconciliation_rule_kind', None)
     row.pop('income_attribution', None)
+    row.pop('mortgage_return', None)
     if row['internal_transfer'] or row.get('managed_transfer') or base == 'pots':
         category = 'transfers' if row['internal_transfer'] or row.get('managed_transfer') else 'pots'
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='other', transfer=True, reconciliation_status='automatic')
@@ -79,6 +80,8 @@ def classify(row, state, catalog):
     if mortgage and mortgage in (state.get('mortgages') or {}):
         category = 'mortgage:' + mortgage
         row.update(category=category, category_label=category_info(category, catalog)['label'], _rule_category=category, _root='financing', transfer=False, reconciliation_status='automatic', reconciliation_rule_kind='mortgage')
+        if row['amount'] > 0:
+            row['mortgage_return'] = True
         return
     bank_rule = (state.get('counterparty_rules') or {}).get(row.get('reconciliation_counterparty'), {})
     reference = ' '.join((row.get('reference') or '').casefold().split())

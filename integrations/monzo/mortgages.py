@@ -13,10 +13,14 @@ def cents(value):
 
 # Match a repayment to an entered mortgage using the available counterparty identification rules.
 def match_mortgage(entry, label, bank_id, mortgages):
-    if entry.get('amount', 0) >= 0:
+    amount = entry.get('amount', 0)
+    metadata = entry.get('metadata') or {}
+    # An explicitly returned repayment is a credit against the same loan.
+    reference = ' '.join(str(value or '') for value in (entry.get('notes'), entry.get('description'), metadata.get('notes')))
+    returned = amount > 0 and re.search(r'\b(?:return of payment|returned payment|payment returned)\b', reference, re.I)
+    if amount == 0 or (amount > 0 and not returned):
         return None
     counterparty = entry.get('counterparty') or {}
-    metadata = entry.get('metadata') or {}
     references = [entry.get('description'), entry.get('notes'), counterparty.get('account_number'), metadata.get('notes')]
     digits = [re.sub(r'[^0-9]', '', str(value or '')) for value in references]
     matches = []
@@ -79,8 +83,10 @@ def mortgage_record(key, mortgage, rows, as_of):
     after = defaultdict(list)
     starting_rate = annual_rate_on(mortgage, mortgage['balance_as_of'])
     for row in [*rows, *external]:
-        if mortgage['balance_as_of'] < row['date'] <= as_of and row['amount'] < 0:
+        if mortgage['balance_as_of'] < row['date'] <= as_of and (row['amount'] < 0 or row.get('mortgage_return')):
             after[row['date'][:7]].append(row)
+    # Only net paid months settle instalments; returned cash must not reduce principal.
+    after = {month: items for month, items in after.items() if sum(cents(-r['amount']) for r in items) > 0}
     initial_term = 600 if open_ended else remaining_term(mortgage['balance'], starting_rate, mortgage['payment'])
     for elapsed, month in enumerate(sorted(after)):
         items = after[month]
@@ -107,5 +113,14 @@ def mortgage_record(key, mortgage, rows, as_of):
         terms.update(repayment_style='interest_only', open_ended=open_ended)
     if mortgage.get('rate_until') and mortgage.get('follow_on_rate') is not None and as_of <= mortgage['rate_until']:
         terms.update(rate_until=mortgage['rate_until'], follow_on_rate=mortgage['follow_on_rate'])
-    suggestion = {'frequency':'loan', 'base':planned_payment + funding_extra, 'sign':-1, 'growth':0, 'anchor':next_payment(as_of,mortgage['payment_day']), 'loan':terms, 'confidence':'Contractual instalment balance including interest' if mortgage.get('repayment_style') == 'contractual_balance' else 'Entered loan terms; estimated repayment and remaining term'}
+    anchor = next_payment(as_of, mortgage['payment_day'])
+    current_month = as_of[:7]
+    current_rows = [row for row in rows if row['date'][:7] == current_month and row['date'] <= as_of]
+    if any(row.get('mortgage_return') for row in current_rows):
+        current_paid = sum(cents(-row['amount']) for row in current_rows)
+        if current_paid < cents(planned_payment + funding_extra):
+            # Keep the current instalment in the schedule until its replacement payment clears.
+            day = min(mortgage['payment_day'], calendar.monthrange(int(current_month[:4]), int(current_month[5:]))[1])
+            anchor = f'{current_month}-{day:02d}'
+    suggestion = {'frequency':'loan', 'base':planned_payment + funding_extra, 'sign':-1, 'growth':0, 'anchor':anchor, 'loan':terms, 'confidence':'Contractual instalment balance including interest' if mortgage.get('repayment_style') == 'contractual_balance' else 'Entered loan terms; estimated repayment and remaining term'}
     return loan, suggestion

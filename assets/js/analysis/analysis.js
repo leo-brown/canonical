@@ -54,7 +54,7 @@
         summary.net += cents(event.amount);
         // Transfers to loan liabilities (for example Pipe) are repayments;
         // only a transfer explicitly marked cash-to-cash is excluded here.
-        if (!event.internal_transfer) summary.paid += Math.max(0, -cents(event.amount));
+        if (!event.internal_transfer) summary.paid += event.returned_payment ? -Math.max(0, cents(event.amount)) : Math.max(0, -cents(event.amount));
         events.set(month, summary);
       }
       model.months.forEach((month, i) => {

@@ -78,6 +78,25 @@
     };
   }
 
+  // A trailing average reveals spending trends without bridging missing history or altering balances.
+  function smoothFlows(series, balanceLineIds) {
+    const balances = new Set(balanceLineIds);
+    return series.map(line => {
+      if (balances.has(line.id)) return line;
+      const samples = [];
+      const values = line.values.map(value => {
+        if (!Number.isFinite(value)) {
+          samples.length = 0;
+          return null;
+        }
+        samples.push(value);
+        if (samples.length > 3) samples.shift();
+        return Math.round(samples.reduce((sum, sample) => sum + sample, 0) * 100 / samples.length) / 100;
+      });
+      return { ...line, values, rawValues: line.values };
+    });
+  }
+
   // Reuse existing selection settings and persist temporary visibility independently of selected chart lines.
   function visibility(storage) {
     const hiddenKey = 'canonical.analysis.hidden-series.v2';
@@ -185,5 +204,5 @@
     }
     return { initialise, selected, visible, toggleSelection, toggleVisibility, focused, toggleFocus, canToggle };
   }
-  return { build, visibility, categoryId };
+  return { build, visibility, categoryId, smoothFlows };
 });

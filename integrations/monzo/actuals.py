@@ -366,7 +366,10 @@ def assemble(accounts, all_rows, as_of, imported_at, warnings=None, reconciliati
         histories[line_id][month] += amount
         dates[line_id].append(row['date'])
         if root == 'financing':
-            lines[line_id].setdefault('cash_events', []).append({'date':row['date'],'amount':row['amount'],'source':row['source'],'source_id':row['source_id'],'internal_transfer':row['internal_transfer']})
+            event = {'date':row['date'],'amount':row['amount'],'source':row['source'],'source_id':row['source_id'],'internal_transfer':row['internal_transfer']}
+            if row.get('mortgage_return'):
+                event['returned_payment'] = True
+            lines[line_id].setdefault('cash_events', []).append(event)
         if root != 'other':
             inflows[month] += max(0, amount)
             outflows[month] += max(0, -amount)

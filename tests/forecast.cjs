@@ -62,3 +62,14 @@ assert.deepEqual(matching.values.get('financing'),[0,0,0,0]);
 assert.deepEqual(Analysis.financingPayments(matching).values,[100,100,50,0]);
 assert.deepEqual(Analysis.financingPayments(matching).netValues,[0,0,0,0]);
 assert.deepEqual(Analysis.expenditure(matching),[0,0,0,0]);
+
+const returnedLoan={as_of:'2026-12-22',cash:10000,nodes:[
+  {id:'financing',kind:'group',parent:null,label:'Financing'},
+  {id:'monzo:mortgage:example',kind:'line',parent:'financing',label:'Mortgage',history:{},cash_events:[
+    {date:'2026-12-01',amount:-2050},{date:'2026-12-01',amount:2050,returned_payment:true}],
+    suggestion:{frequency:'loan',base:2050,sign:-1,anchor:'2026-12-01',loan:{balance:12000,rate:0,term:6,payment:2028,funding_extra:22}}},
+]};
+const returned=R.forecast(returnedLoan,{horizon:4,rules:{},manuals:[],groups:[]});
+assert.equal(returned.actualValues.get('financing')[0],0);
+assert.equal(returned.forecastValues.get('financing')[0],-2050);
+assert.equal(Analysis.financingPayments(returned).netValues[0],2050);

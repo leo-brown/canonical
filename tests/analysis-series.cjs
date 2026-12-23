@@ -47,6 +47,12 @@ assert.ok(visibility.visible(Series.categoryId('monzo:category:eating_out')));
 visibility.toggleSelection('cash-reserve');
 assert.ok(visibility.visible('cash-reserve'));
 const eatingOut = Series.categoryId('monzo:category:eating_out');
+const rawFlows = [{id:eatingOut, values:[null,100,300,200,500,null,900,300]}, {id:'cash', values:[10,20,30,40,50,60,70,80]}];
+const smoothed = Series.smoothFlows(rawFlows, chart.balanceLineIds);
+assert.deepEqual(smoothed[0].values,[null,100,200,200,333.33,null,900,600]);
+assert.deepEqual(smoothed[0].rawValues,rawFlows[0].values);
+assert.equal(rawFlows[0].values[4],500);
+assert.equal(smoothed[1],rawFlows[1]);
 for (const id of ['cash-reserve', eatingOut]) {
   visibility.toggleVisibility(id);
   assert.ok(visibility.selected(id));

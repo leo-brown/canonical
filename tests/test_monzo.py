@@ -212,6 +212,25 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(nodes['monzo:mortgage:upper']['suggestion']['loan']['follow_on_rate'],8.24)
         self.assertTrue(all(r['reconciliation_rule_kind']=='mortgage' for r in ledger['accounts'][0]['rows']['2025-01']))
 
+    def test_returned_mortgage_payment_remains_due_in_current_month(self):
+        debit = tx('payment', -10000, 'transfers', 'Example funding account')
+        returned = {**tx('return', 10000, 'transfers', 'Example funding account'), 'notes': 'Return of payment'}
+        unrelated = tx('receipt', 5000, 'income', 'Example funding account')
+        bank = account('acc_joint', 'Joint', 15000, debit, returned, unrelated)
+        terms = {'name':'Example mortgage','lender':'Example bank','bank_id':'acc_joint', 'match_payee':'Example funding account',
+                 'balance':1000,'balance_as_of':'2025-01-01','rate':0,'payment':100,'cash_payment':100,'payment_day':1}
+        original, _ = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z')
+        snapshot, ledger = actuals.build([bank], '2025-01-20', '2025-01-20T12:00:00Z', reconciliation={'mortgages':{'example':terms}})
+        self.assertEqual(snapshot['cash_history'], original['cash_history'])
+        self.assertEqual(snapshot['loans'][0]['balance'], 1000)
+        line = next(n for n in snapshot['nodes'] if n['id']=='monzo:mortgage:example')
+        self.assertEqual(line['history'], {})
+        self.assertEqual(line['suggestion']['anchor'], '2025-01-01')
+        self.assertTrue(next(event for event in line['cash_events'] if event['amount'] > 0)['returned_payment'])
+        rows = {r['source_id']: r for r in ledger['accounts'][0]['rows']['2025-01']}
+        self.assertEqual(rows['return']['category'], 'mortgage:example')
+        self.assertEqual(rows['receipt']['category'], 'income')
+
     def test_exact_source_bank_rule_and_known_unpaired_transfer(self):
         from integrations.monzo.reconciliation import counterparty_account_key
         source = {'name':'Same Payer','account_number':'12345678','sort_code':'12-34-56'}

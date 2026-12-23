@@ -8,6 +8,11 @@
       let storage;
       try { storage = root.sessionStorage; } catch {}
       const preferences = root.CanonicalAnalysisSeries.visibility(storage);
+      const smoothingButton = $('analysis-smoothing');
+      const smoothingKey = 'canonical.analysis.smoothing.v1';
+      let smoothing = false;
+      try { smoothing = storage?.getItem(smoothingKey) === 'true'; } catch {}
+      smoothingButton.setAttribute('aria-pressed', String(smoothing));
       const linePicker = root.CanonicalAnalysisLinePicker.create({ $, esc, preferences, onChange: () => { lastDraw = null; renderAnalysis(); } });
       let seriesCache = null;
       let analysisPlot = null,
@@ -146,6 +151,7 @@
           lastDraw?.model === model &&
           lastDraw.width === width &&
           lastDraw.events === events &&
+          lastDraw.smoothing === smoothing &&
           lastDraw.evidence === loanEvidence
         )
           return;
@@ -159,7 +165,8 @@
         }
         const chart = seriesCache.chart;
         linePicker.render(chart);
-        const visibleSeries = chart.all.filter(s => preferences.visible(s.id));
+        const selectedSeries = chart.all.filter(s => preferences.visible(s.id));
+        const visibleSeries = smoothing ? root.CanonicalAnalysisSeries.smoothFlows(selectedSeries, chart.balanceLineIds) : selectedSeries;
         const plot = CanonicalAnalysis.chart(model.months, visibleSeries, width);
         analysisPlot = plot;
         const stride = Math.max(1, Math.ceil(model.months.length / (width < 500 ? 3 : 7)));
@@ -229,7 +236,7 @@
             showAnalysisMonth(i);
           }
         };
-        lastDraw = { model, width, events, evidence: loanEvidence };
+        lastDraw = { model, width, events, smoothing, evidence: loanEvidence };
       }
 
       /** Keep the coverage basis next to the chart, including balances that cannot yet be amortised. */
@@ -282,7 +289,7 @@
         const tooltip = $('analysis-tooltip');
         const hasModels = plot.series.some((series) => series.model);
         tooltip.classList.toggle('has-models', hasModels);
-        tooltip.innerHTML = `<strong>${monthName(model.months[index])}</strong>${plot.series.map((series) => `<div><span class="analysis-key analysis-${series.id}${series.model ? ' analysis-model-key' : ''}">${esc(series.label)}</span><b class="${series.values[index] < 0 ? 'analysis-negative-value' : ''}">${Number.isFinite(series.values[index]) ? money(series.values[index]) : series.model ? 'Not drawn' : 'Not available'}</b></div>`).join('')}`;
+        tooltip.innerHTML = `<strong>${monthName(model.months[index])}</strong>${plot.series.map((series) => `<div><span class="analysis-key analysis-${series.id}${series.model ? ' analysis-model-key' : ''}">${esc(series.label)}</span><b class="${series.values[index] < 0 ? 'analysis-negative-value' : ''}">${Number.isFinite(series.values[index]) ? money(series.values[index]) : series.model ? 'Not drawn' : 'Not available'}${Number.isFinite(series.rawValues?.[index]) ? `<small class="analysis-raw-value">Month ${money(series.rawValues[index])}</small>` : ''}</b></div>`).join('')}`;
         const keys = tooltip.querySelectorAll('.analysis-key');
         plot.series.forEach((s, i) => {
           if (s.color) keys[i].style.color = s.color;
@@ -428,6 +435,12 @@
       });
 
       $('analysis-financing-events')?.addEventListener('change', renderAnalysis);
+      smoothingButton.addEventListener('click', () => {
+        smoothing = !smoothing;
+        smoothingButton.setAttribute('aria-pressed', String(smoothing));
+        try { storage?.setItem(smoothingKey, String(smoothing)); } catch {}
+        renderAnalysis();
+      });
       CanonicalViewRendering.observeWidth($('analysis-chart'), () => {
         if (!$('analysis-panel').hidden) renderAnalysis();
       });

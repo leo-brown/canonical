@@ -79,6 +79,27 @@ const refundBar = S.chartBreakdown([{known:true, amounts:{daily:-1500,debt:1000}
 assert.equal(refundBar.bars[0].total,-500);
 assert.equal(refundBar.max,1000);
 
+// The in-progress month uses recorded payments plus the remaining forecast once.
+const currentForecast={months:['2026-03','2026-04','2026-05'],map,
+  values:new Map([[allowance.id,[-80,-125,-125]],['mortgage',[-500,-500,-500]],['food',[-20,0,0]]]),
+  forecastValues:new Map([[allowance.id,[-80,-125,-125]],['mortgage',[-500,-500,-500]]])};
+const projected=S.summarize(snapshot,currentForecast,'2026','2026-03');
+assert.equal(projected.projectedMonth,'2026-03');
+assert.equal(projected.total.actualSelected,2000);
+assert.equal(projected.total.remainingSelected,58000);
+assert.equal(projected.total.selected,60000);
+assert.equal(projected.months[2].projected,true);
+assert.equal(projected.months[2].amounts.daily,10000);
+assert.equal(projected.months[2].amounts.debt,50000);
+assert.equal(projected.totals['2026'],refundMonth.totals['2026']+58000);
+assert.equal(projected.forecastMonths,2);
+assert.equal(projected.total.forecast,125000);
+assert.equal(projected.average,refundMonth.average);
+const previousMonth=S.summarize(snapshot,currentForecast,'2026','2026-02');
+assert.equal(previousMonth.total.selected,refundMonth.total.selected);
+assert.equal(previousMonth.total.remainingSelected,0);
+assert.equal(S.summarize({...snapshot,as_of:'2026-03-31'},currentForecast,'2026','2026-03').projectedMonth,'');
+
 console.log('PASS: annual household spending, expense groups, net refunds, partial months, project exclusion and forecast allowances.');
 
 // Analysis and Spending share the categories, including allowances under a

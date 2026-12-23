@@ -28,6 +28,8 @@
 button.spending-month:hover { background:#f0f5f0; }
 button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px solid #368070; outline-offset:-2px; }
 .spending-month.partial .spending-stack { opacity:.72; }
+.spending-month.projected .spending-bar-space { outline:1px dashed #95ac9e; outline-offset:-1px; }
+.spending-month.projected .spending-stack { opacity:.84; }
 .spending-bar-space { display:flex; flex-direction:column; justify-content:flex-end; background:#f3f5f2; border-radius:5px; overflow:hidden; }
 .spending-stack { display:flex; flex-direction:column-reverse; min-height:0; width:100%; overflow:hidden; border-radius:5px 5px 0 0; }
 .spending-segment-daily { background:#368070; }
@@ -51,6 +53,7 @@ button.spending-month[aria-pressed="true"] { background:#e0ede4; outline:2px sol
 .spending-payees { padding:8px 0 0 14px; font-size:12px; color:var(--muted); max-height:280px; overflow:auto; }
 .spending-payees div { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:3px 0; }
 .spending-payees b { white-space:nowrap; font-weight:600; }
+.spending-payee-heading { color:var(--ink); font-weight:600; margin:8px 0 3px; }
 .spending-reconcile-link { display:inline-block; margin:8px 0 0 14px; font-size:12px; font-weight:600; color:var(--ink); }
 @media(max-width:1050px) { .spending-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .spending-metrics article:last-child { grid-column:auto; } }
 @media(max-width:760px) { .spending-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .spending-metrics article { padding:9px 10px; } .spending-metrics article:last-child { grid-column:span 2; } .spending-heading { align-items:stretch; flex-direction:column; } .spending-section { padding:10px; } .spending-months { gap:7px; } .spending-legend-item { min-height:32px; } }

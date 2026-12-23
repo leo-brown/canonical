@@ -125,6 +125,11 @@
     const periods = Object.fromEntries(comparison.map(y => [y, coverage(snapshot, y)]));
     const period = periods[year] || coverage(snapshot, year);
     const month = period.months.includes(selectedMonth) ? selectedMonth : '';
+    const currentMonth = snapshot.as_of.slice(0, 7);
+    const forecastMonths = (forecast?.months || []).map((m, i) => ({ month: m, index: i })).filter(m => m.month > currentMonth);
+    const currentIndex = forecast?.months.indexOf(currentMonth) ?? -1;
+    const projectedMonth = currentIndex >= 0 && forecast?.forecastValues && period.months.includes(currentMonth) && !period.complete.includes(currentMonth) ? currentMonth : '';
+    const includesProjection = !!projectedMonth && (!month || month === projectedMonth);
     const detailMonths = new Set(month ? [month] : period.months);
     const comparisonMonths = new Set(comparison.flatMap(y => periods[y].months));
     const completeMonths = new Set(period.complete);
@@ -136,7 +141,7 @@
       if (!category) return null;
       const { key, label, section } = category;
       if (groups.has(key)) return groups.get(key);
-      const entry = { id: key, label, section, monthly: {}, forecast: 0, payees: new Map() };
+      const entry = { id: key, label, section, monthly: {}, forecast: 0, remaining: 0, payees: new Map(), forecastPayees: new Map() };
       groups.set(key, entry);
       return entry;
     }
@@ -156,45 +161,59 @@
       for (const node of forecast.map.values()) {
         if (node.kind !== 'line') continue;
         const group = groupFor(node, forecast.map);
-        if (group) group.forecast += sum((forecast.values.get(node.id) || []).map(v => -cents(v)));
+        if (!group) continue;
+        const values = forecast.values.get(node.id) || [];
+        group.forecast += sum(forecastMonths.map(m => -cents(values[m.index])));
+        if (projectedMonth) {
+          // Recorded spending is already in monthly history. Add only the modelled remainder.
+          const remaining = -cents(forecast.forecastValues.get(node.id)?.[currentIndex]);
+          group.remaining += remaining;
+          if (includesProjection && remaining) group.forecastPayees.set(node.label, (group.forecastPayees.get(node.label) || 0) + remaining);
+        }
       }
     }
 
     const groupTotal = (group, months) => sum(months.map(m => byMonth(group.monthly, m)));
-    const selectedValue = group => month ? byMonth(group.monthly, month) : group.yearly[year];
+    const shownMonth = (group, m) => byMonth(group.monthly, m) + (m === projectedMonth ? group.remaining : 0);
+    const payeeList = list => [...list.entries()].filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
     const selectedGroups = [...groups.values()].map(group => ({
       ...group,
-      yearly: Object.fromEntries(comparison.map(y => [y, groupTotal(group, periods[y].months)])),
+      yearly: Object.fromEntries(comparison.map(y => [y, groupTotal(group, periods[y].months) + (periods[y].months.includes(projectedMonth) ? group.remaining : 0)])),
       average: period.complete.length ? groupTotal(group, period.complete) / period.complete.length : null,
-      selected: month ? byMonth(group.monthly, month) : groupTotal(group, period.months),
-      payees: [...group.payees.entries()].filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])),
-    })).filter(g => Object.values(g.monthly).some(v => v !== 0) || g.forecast !== 0 || g.payees.length);
+      actualSelected: month ? byMonth(group.monthly, month) : groupTotal(group, period.months),
+      remainingSelected: includesProjection ? group.remaining : 0,
+      selected: month ? shownMonth(group, month) : groupTotal(group, period.months) + (includesProjection ? group.remaining : 0),
+      payees: payeeList(group.payees),
+      forecastPayees: payeeList(group.forecastPayees),
+    })).filter(g => Object.values(g.monthly).some(v => v !== 0) || g.forecast !== 0 || g.remaining !== 0 || g.payees.length);
 
     function aggregate(items) {
       return {
         yearly: Object.fromEntries(comparison.map(y => [y, sum(items.map(g => g.yearly[y]))])),
         selected: sum(items.map(g => g.selected)),
+        actualSelected: sum(items.map(g => g.actualSelected)),
+        remainingSelected: sum(items.map(g => g.remainingSelected)),
         average: period.complete.length ? sum(items.map(g => g.average)) : null,
         forecast: sum(items.map(g => g.forecast)),
       };
     }
     const breakdown = sections.map(section => {
       const items = selectedGroups.filter(g => g.section === section.id)
-        .sort((a, b) => Math.abs(selectedValue(b)) - Math.abs(selectedValue(a)) || a.label.localeCompare(b.label));
+        .sort((a, b) => Math.abs(b.selected) - Math.abs(a.selected) || a.label.localeCompare(b.label));
       return { ...section, ...aggregate(items), items };
     });
     const availableMonths = new Set(period.months);
     const months = Array.from({ length: 12 }, (_, i) => {
       const m = year + '-' + String(i + 1).padStart(2, '0');
       return {
-        month: m, known: availableMonths.has(m), complete: completeMonths.has(m),
-        amounts: Object.fromEntries(breakdown.map(section => [section.id, sum(section.items.map(g => byMonth(g.monthly, m)))])),
+        month: m, known: availableMonths.has(m), complete: completeMonths.has(m), projected: m === projectedMonth,
+        amounts: Object.fromEntries(breakdown.map(section => [section.id, sum(section.items.map(g => shownMonth(g, m)))])),
       };
     });
     const total = aggregate(breakdown);
     return {
-      year, month, available, comparison, periods, period, breakdown, months, total,
-      forecastMonths: forecast?.months.length || 0,
+      year, month, available, comparison, periods, period, breakdown, months, total, projectedMonth, includesProjection,
+      forecastMonths: forecastMonths.length,
       totals: total.yearly, average: total.average, forecast: total.forecast,
     };
   }
@@ -227,16 +246,16 @@
     function renderPeriod(data, actuals) {
       yearSelect.replaceChildren(...[...data.available].reverse().map(y => new Option(y, y, false, y === data.year)));
       monthSelect.replaceChildren(new Option('Whole year', ''), ...data.period.months.map(m =>
-        new Option(monthName(m) + (data.period.complete.includes(m) ? '' : '*'), m, false, m === data.month)));
+        new Option(monthName(m) + (m === data.projectedMonth ? ' (est.)' : data.period.complete.includes(m) ? '' : '*'), m, false, m === data.month)));
       const label = data.month
-        ? monthLabel(data.month) + (data.period.complete.includes(data.month) ? ' · complete month' : ' · partial coverage')
+        ? monthLabel(data.month) + (data.month === data.projectedMonth ? ' · projected full month' : data.period.complete.includes(data.month) ? ' · complete month' : ' · partial coverage')
         : data.period.partial
-          ? `${data.period.complete.length} complete months · ${data.period.months.length} months with recorded coverage`
+          ? `${data.period.complete.length} complete months · ${data.projectedMonth ? monthName(data.projectedMonth) + ' projected' : data.period.months.length + ' months with recorded coverage'}`
           : 'Full calendar year';
-      $('spending-coverage').textContent = label + (!data.month && data.year === actuals.as_of.slice(0, 4) ? ' through ' + actuals.as_of : '');
+      $('spending-coverage').textContent = label + (data.includesProjection || (!data.month && data.year === actuals.as_of.slice(0, 4)) ? ' · actuals through ' + actuals.as_of : '');
       const metrics = [...data.breakdown, { ...data.total, label: 'Total outgoings' }];
       $('spending-metrics').innerHTML = metrics.map(item =>
-        `<article><span>${esc(item.label)}</span><strong>${format(item.selected)}</strong><small>${format(item.average)} / complete month</small></article>`).join('');
+        `<article><span>${esc(item.label)}</span><strong>${format(item.selected)}</strong>${data.includesProjection && item.remainingSelected ? `<small>${format(item.actualSelected)} recorded · ${format(item.remainingSelected)} forecast</small>` : ''}<small>${format(item.average)} / complete month</small></article>`).join('');
     }
 
     function renderChart(data) {
@@ -247,10 +266,10 @@
       chart.innerHTML = bars.map(m => {
         if (!m.known) return `<div class="spending-month missing"><span class="spending-month-value">—</span><div class="spending-bar-space"></div><span>${monthName(m.month)}</span></div>`;
         const total = visible.length ? format(m.total) : '—';
-        const title = `${monthLabel(m.month)}: ${total}${hiddenSections.size && visible.length ? ' shown' : ''}${m.complete ? '' : ' (partial month)'}`;
+        const title = `${monthLabel(m.month)}: ${total}${hiddenSections.size && visible.length ? ' shown' : ''}${m.projected ? ' (projected full month)' : m.complete ? '' : ' (partial month)'}`;
         const segments = visible.map(s => `<span class="spending-segment spending-segment-${s.id}" data-weight="${Math.max(0, m.amounts[s.id])}" title="${esc(s.label + ': ' + format(m.amounts[s.id]))}"></span>`).join('');
         const stack = `<span class="spending-stack" data-height="${Math.min(100, m.positive / max * 100)}">${segments}</span>`;
-        return `<button type="button" class="spending-month${m.complete ? '' : ' partial'}" data-spending-month="${m.month}" aria-pressed="${m.month === data.month}" title="${esc(title)}"><span class="spending-month-value">${total}</span><span class="spending-bar-space">${stack}</span><span>${monthName(m.month)}${m.complete ? '' : '*'}</span></button>`;
+        return `<button type="button" class="spending-month${m.projected ? ' projected' : m.complete ? '' : ' partial'}" data-spending-month="${m.month}" aria-pressed="${m.month === data.month}" title="${esc(title)}"><span class="spending-month-value">${total}</span><span class="spending-bar-space">${stack}</span><span>${monthName(m.month)}${m.projected ? ' est.' : m.complete ? '' : '*'}</span></button>`;
       }).join('');
       for (const stack of chart.querySelectorAll('[data-height]')) {
         stack.style.height = stack.dataset.height + '%';
@@ -260,8 +279,8 @@
     }
 
     function renderTable(data) {
-      const columns = data.month ? [monthLabel(data.month) + (data.period.complete.includes(data.month) ? '' : '*')]
-        : data.comparison.map(y => y + (data.periods[y].partial ? '*' : ''));
+      const columns = data.month ? [monthLabel(data.month) + (data.month === data.projectedMonth ? ' (est.)' : data.period.complete.includes(data.month) ? '' : '*')]
+        : data.comparison.map(y => y + (y === data.year && data.projectedMonth ? ` (to ${monthName(data.projectedMonth)} est.)` : data.periods[y].partial ? '*' : ''));
       $('spending-year-head').innerHTML = `<tr><th scope="col">Category</th>${columns.map(label => `<th scope="col">${esc(label)}</th>`).join('')}<th scope="col">${data.year} / month</th><th scope="col">Forecast / month</th></tr>`;
       const cells = g => {
         const actual = data.month ? [g.selected] : data.comparison.map(y => g.yearly[y]);
@@ -269,11 +288,13 @@
           .map(v => `<td>${format(v)}</td>`).join('');
       };
       function categoryDetails(g) {
-        const payees = g.payees.length ? g.payees.map(([name, value]) => `<div><span>${esc(name)}</span><b>${format(value)}</b></div>`).join('')
+        const payeeRows = list => list.map(([name, value]) => `<div><span>${esc(name)}</span><b>${format(value)}</b></div>`).join('');
+        const payees = g.payees.length ? payeeRows(g.payees)
           : `<p>No recorded payments in this ${data.month ? 'month' : 'year'}.</p>`;
+        const remaining = g.forecastPayees.length ? `<p class="spending-payee-heading">Remaining ${monthName(data.projectedMonth)} forecast</p>${payeeRows(g.forecastPayees)}` : '';
         const category = g.id.startsWith(categoryPrefix) ? g.id.slice(categoryPrefix.length) : '';
         const link = data.month && category ? `<a class="spending-reconcile-link" href="?${esc(new URLSearchParams({ view: 'reconcile', month: data.month, category, status: 'all' }).toString())}">View transactions</a>` : '';
-        return `<details data-transient><summary>${esc(g.label)}</summary>${link}<div class="spending-payees">${payees}</div></details>`;
+        return `<details data-transient><summary>${esc(g.label)}</summary>${link}<div class="spending-payees">${remaining ? '<p class="spending-payee-heading">Recorded payments</p>' : ''}${payees}${remaining}</div></details>`;
       }
       $('spending-year-body').innerHTML = data.breakdown.map(section => {
         const heading = `<tr class="spending-group-total"><th scope="row">${esc(section.label)}</th>${cells(section)}</tr>`;
@@ -309,7 +330,7 @@
       try { root.sessionStorage.setItem(preferenceKey, JSON.stringify([...hiddenSections])); } catch {}
       if (currentReport) renderChart(currentReport);
     });
-    $('spending-note').textContent = 'Amounts are net of refunds. Monthly actual averages use complete calendar months. * indicates partial statement coverage. Forecast monthly figures average the next 12 months, including scheduled annual bills. Wedding, inheritance, company funding and bank transfers have their own cashflow groups.';
+    $('spending-note').textContent = 'Amounts are net of refunds. The estimated current month includes recorded spending and the remaining forecast, including in the selected year total. Monthly actual averages use complete calendar months. * indicates partial statement coverage. Forecast monthly figures average the next 12 months, including scheduled annual bills. Wedding, inheritance, company funding and bank transfers have their own cashflow groups.';
     yearSelect.addEventListener('change', () => {
       selection = yearSelect.value;
       selectedMonth = '';

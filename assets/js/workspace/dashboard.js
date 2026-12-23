@@ -1301,7 +1301,7 @@ const directorPayView = CanonicalDirectorPayUI.create({
   },
 });
 const spendingView = CanonicalHouseholdSpending.create({ $, esc, money, getState: () => ({ actuals, plan, model }),
-  forecast: (snapshot, rules) => R.forecast(snapshot, rules, { start: R.monthAdd(snapshot.as_of, 1), horizon:12 }) });
+  forecast: (snapshot, rules) => R.forecast(snapshot, rules, { start: snapshot.as_of.slice(0, 7), horizon:13 }) });
 const costReviewView = CanonicalCostReview.create({
   getState: () => ({ plan }),
   $,
