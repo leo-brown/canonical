@@ -222,6 +222,7 @@
       $('financing-model-error').hidden = true;
       $('financing-model-dialog').showModal();
     }
+    // Translate the shared editor fields into a proposed financing model before it can be saved.
     function readFinancingDraft() {
       const original = state.plan.financing_models?.find((c) => c.id === financingEditing);
       if (!original || ['revolving', 'overdraft'].includes(original.type)) return null;
@@ -257,6 +258,7 @@
         next.partial_repayments = partial;
       return next;
     }
+    // Recalculate the displayed target quotes when the proposal changes.
     function updateFinancingTargetQuotes() {
       const draft = readFinancingDraft();
       if (!draft) return;

@@ -1,3 +1,4 @@
+/** Shared date and currency arithmetic for pure forecast calculations. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -22,6 +23,7 @@
   // A bounded cache also covers loan anchors with different days in one month.
   const monthIndices = new Map(),
     monthEnds = new Map();
+  // Use a continuous calendar-month number for comparisons and offsets.
   function monthIndex(date) {
     const month = date.slice(0, 7),
       cached = monthIndices.get(month);

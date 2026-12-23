@@ -9,6 +9,7 @@ sys.path.insert(0,str(Path(__file__).parents[1]/'lib'))
 from forecast_xlsx import write_xlsx
 
 
+# Use an isolated synthetic forecast and verify the values in its generated workbook.
 class AccountExport(unittest.TestCase):
     def test_missing_months_stay_blank(self):
         def row(id,label,kind,values):

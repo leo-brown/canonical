@@ -1,3 +1,4 @@
+/** Allocate recorded cash to documented loan agreements and preserve unmatched source amounts. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -22,6 +23,7 @@
     return counts;
   }
 
+  // Collapse dated evidence into integer pennies by month before comparing it with imported cash totals.
   function monthlyEvidence(events) {
     const evidence = new Map();
     for (const event of events || []) {
@@ -47,6 +49,7 @@
     );
   }
 
+  // Validate the split against its source payment before assigning any principal to individual agreements.
   function validVehicleAllocations(allocations, eventAmount) {
     if (!Array.isArray(allocations) || !allocations.length) return false;
     const seen = new Set();
@@ -134,6 +137,7 @@
     }
   }
 
+  // Use documented source mappings to allocate historical repayments to eligible manual loan rows.
   function agreementHistory(map, plan, asOf, { ancestors, ruleFor, scheduled }, mappings = []) {
     for (const mapping of mappings) {
       const source = map.get(mapping.source_id);

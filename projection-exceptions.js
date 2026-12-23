@@ -7,6 +7,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const cents = (value) => Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100);
+  // Assess exclusions against the existing cached loans and return their projection effect.
   function evaluate(snapshot, plan, forecast) {
     const original = snapshot.loans || [],
       configs = plan.projection_exceptions || [],

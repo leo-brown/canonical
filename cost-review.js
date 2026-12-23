@@ -7,6 +7,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const periods = { 1: 'month', 3: 'quarter', 12: 'year' };
+  // Prepare the candidate cost review from forecast values for display and comparison.
   function summary(candidates = []) {
     const rows = candidates.map((row) => {
       if (

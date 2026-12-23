@@ -2,6 +2,7 @@
 from runtime import config
 
 
+# Require the configured provider flag before invoking any worker integration.
 def active(name):
     c = config()
     if c.get('modules', {}).get(name, {}).get('enabled') is not True:

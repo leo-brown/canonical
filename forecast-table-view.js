@@ -194,6 +194,7 @@
         sc.style.scrollPaddingInlineStart = label + 'px';
         sc.scrollLeft = index * width;
       }
+      // Render the current forecast values and persisted presentation state without recalculating the financial model.
       function render() {
         const s = state();
         if (rendered === model) return;
@@ -247,6 +248,7 @@
         sc.scrollTop = position.top;
         return true;
       }
+      // Build the export from the visible forecast columns and row hierarchy.
       function exportSnapshot() {
         const s = state();
         const rows = [], total = (id, label, kind, values) =>

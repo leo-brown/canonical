@@ -1,3 +1,4 @@
+/** Pure chart geometry and financial summaries shared by the Analysis panel and tests. */
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -5,6 +6,7 @@
   else root.CanonicalAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
+  // Derive the headline cash measures from closing balances in the selected period.
   function summarize(months, closing) {
     if (!months.length) return { minimum: 0, lowIndex: 0, recoveryIndex: -1 };
     const known = closing.filter(Number.isFinite);
@@ -85,6 +87,7 @@
     });
   }
   /** Explain a projected payoff without converting an unreconciled balance to zero. */
+  // Find the first qualifying point in the projected debt series for the summary.
   function loanMilestone(debt) {
     const months = debt.futureMonths || [],
       values = debt.futureValues || [],

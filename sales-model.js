@@ -1,3 +1,4 @@
+/** Project business revenue from recurring sales, product assumptions, churn and pipeline evidence. */
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -214,6 +215,7 @@
     )
       throw Error('Monthly service stops cannot exceed the reference connection base.');
   }
+  // Resolve whether the sales projection uses fixed assumptions or suitable cached service-stop evidence.
   function churnAssumptions(snapshot, model, recurring) {
     validateChurn(model);
     const requested = model.churn_mode || 'fixed',
@@ -272,6 +274,7 @@
       estimated_stops: stopSource.startsWith('Estimated'),
     };
   }
+  // Model the recurring and pipeline sales assumptions for the requested calendar months.
   function project(snapshot, plan, months) {
     const m = plan.sales_model;
     if (!m?.enabled) return null;

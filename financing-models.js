@@ -1,3 +1,4 @@
+/** Prepare financing scenarios and generated cashflow rules for the forecast engine. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -49,6 +50,7 @@
       throw Error('The first payment must fall within the total loan term.');
     return { deferred_months, repayment_months };
   }
+  // Resolve the existing loan and its rule to estimate a refinance target from the shared evidence.
   function quoteTarget(snapshot, plan, config, R, map, ledger, target) {
     const node = map.get(target),
       loan = snapshot.loans?.find(
@@ -108,6 +110,7 @@
       date: config.drawdown,
     };
   }
+  // Prepare enabled financing assumptions on a working plan before the final forecast pass.
   function prepare(snapshot, plan, R, preview = null) {
     snapshot = R.adjustedSnapshot?.(snapshot, plan) || snapshot;
     plan = R.adjustedPlan?.(snapshot, plan) || plan;

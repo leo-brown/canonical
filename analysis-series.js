@@ -24,6 +24,7 @@
   const componentColours = ['#7a458f', '#478c8a', '#9b6c25', '#b04f45', '#34865b', '#735dba', '#2a80b1', '#b25882'];
   const accountColours = ['#8455bb', '#007c83', '#c27a20', '#4d7c2d', '#b74887', '#52798b'];
 
+  // Construct every available series from the same calculated model; money flows and closing balances have different meanings.
   function build(actuals, model, debt) {
     const personal = actuals.provider === 'monzo' && actuals.workspace_preset === 'personal';
     const cash = Accounts.cashPosition(actuals, model);
@@ -77,6 +78,7 @@
     };
   }
 
+  // Reuse existing selection settings and persist temporary visibility independently of selected chart lines.
   function visibility(storage) {
     const hiddenKey = 'canonical.analysis.hidden-series.v2';
     const spendingKey = 'canonical.analysis.visible-spending.v2';

@@ -11,6 +11,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (rates, timing) {
   'use strict';
   const cents = (n) => Math.round((n + Number.EPSILON) * 100);
+  // Track each separately dated draw and repayment on the shared revolving facility schedule.
   function calculate(c, strategy, until, addMonths, baseline = null) {
     const needsCash = c.redraw_policy === 'cash_buffer' && c.redraw_capital;
     if (

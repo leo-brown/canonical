@@ -21,6 +21,7 @@ def normalise_category(value):
     return re.sub(r'[^a-z0-9]+', '_', str(value or 'general').lower()).strip('_') or 'general'
 
 
+# Extract the provider fields shared by classification and the normalized transaction ledger.
 def transaction_fields(entry, overrides):
     merchant = entry.get('merchant')
     merchant = merchant if isinstance(merchant, dict) else {}
@@ -49,6 +50,7 @@ def months_between(start, end):
         month = month_add(month, 1)
 
 
+# Normalize amounts in pennies and retain provider metadata before attempting transfer matching.
 def normalise_entries(account, cache, overrides, as_of, mortgages=None):
     rows = []
     for entry in cache['transactions'].values():
@@ -105,6 +107,7 @@ def identify_transfers(rows):
                 leg.update(transfer=True, internal_transfer=True, category='transfers', _root='other')
 
 
+# Prefer the precise contiguous coverage timestamp when available on an imported account.
 def coverage_time(account):
     cache = account['cache']
     if cache.get('coverage_since'):
@@ -174,6 +177,7 @@ def reserved_pot_balances(account, configured, pots, as_of, imported_at):
     return observations
 
 
+# Establish when an account has sufficiently complete evidence to use a zero opening balance.
 def zero_before_opening(account, rows):
     # A fully covered account that reconstructs to zero did not exist before its opening date.
     if not account.get('created'):

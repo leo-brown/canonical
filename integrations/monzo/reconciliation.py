@@ -8,6 +8,7 @@ CATALOG = json.loads(Path(__file__).with_name('category_catalog.json').read_text
 RECONCILIATION_VERSION = 15
 
 
+# Map legacy category identifiers to the current catalogue before comparing or storing a decision.
 def canonical_category(category):
     return CATALOG.get(category, {}).get('alias_of', category)
 
@@ -59,6 +60,7 @@ def loan_reimbursement_category(row, state):
     return None
 
 
+# Apply explicit transaction decisions and the applicable matching rules in their defined precedence.
 def classify(row, state, catalog):
     base = canonical_category(row.get('base_category', row['category']))
     row['base_category'] = base

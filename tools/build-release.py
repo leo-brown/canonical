@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 import zipfile
 
+# Resolve the source checkout independently of the requested destination archive.
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)

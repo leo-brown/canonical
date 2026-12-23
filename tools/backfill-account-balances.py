@@ -11,6 +11,7 @@ from actuals import atomic_json
 from ledger import account_cash_history
 
 
+# Regenerate optional monthly balance fields from the existing normalized ledger rather than refetching transactions.
 def backfill(state):
     state = Path(state)
     with (state / 'worker.lock').open('a') as lock:

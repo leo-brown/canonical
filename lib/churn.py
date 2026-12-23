@@ -20,6 +20,7 @@ def event_date(event):
     return (event.get("actioned") or event.get("created") or "")[:10] or None
 
 
+# Normalize monetary evidence before including it in churn totals.
 def money(value):
     return int((Decimal(str(value or 0)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 

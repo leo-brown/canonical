@@ -36,6 +36,7 @@ def connected(tokens, settings):
     return tokens and tokens.get('refresh_token') and tokens.get('configuration') == fingerprint(settings)
 
 
+# Restrict the import to the currently selected eligible accounts.
 def select_accounts(available, selected):
     if selected:
         by_id = {account['id']: account for account in available}
@@ -46,6 +47,7 @@ def select_accounts(available, selected):
     return joints if len(joints) == 1 else available if len(available) == 1 else []
 
 
+# Combine overlapping completed coverage ranges when resuming older transaction history.
 def merge_ranges(ranges, lower, upper):
     result = []
     for start, end in sorted([*ranges, [api.utc_string(lower), api.utc_string(upper)]]):
@@ -60,6 +62,7 @@ def account_cache_path(account_id):
     return 'monzo-account-' + hashlib.sha256(account_id.encode()).hexdigest()[:24] + '.json'
 
 
+# Checkpoint each completed transaction window so an interrupted historical import can resume.
 def sync_account(account, settings, token, authorised_at, status, progress_lock=None, reserved_pots=None):
     path = account_cache_path(account['id'])
     cache = read(path, {'transactions': {}, 'ranges': []})
@@ -270,6 +273,7 @@ def apply_saved_reconciliation():
             atomic_json(STATE / 'monzo-reconciliation-status.json', {'revision': revision, 'status': 'error', 'message': 'The prior forecast is retained. Reclassification will retry.'})
 
 
+# Coordinate the pending import and publish the matching ledger and actuals after processing.
 def run():
     os.umask(0o007)
     apply_saved_reconciliation()

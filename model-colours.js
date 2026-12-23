@@ -16,6 +16,7 @@
     { stroke: '#7d829e', background: '#eceef6', border: '#b3b8cf' },
   ];
 
+  // Keep the same model colour wherever its identifier is rendered.
   function forModel(id) {
     const key = String(id ?? '');
     let hash = 5381;

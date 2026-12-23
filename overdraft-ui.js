@@ -24,6 +24,7 @@
         c.note = form.elements.od_note.value;
         return c;
       }
+      // Calculate the edited overdraft assumptions for display without saving the model.
       function preview() {
         clearTimeout(timer);
         try {

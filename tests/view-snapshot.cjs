@@ -1,3 +1,4 @@
+/** Check snapshot identity rules used to avoid unnecessary forecast redraws. */
 'use strict';
 const assert=require('node:assert/strict'), View=require('../view-rendering.js');
 const loaded={as_of:'2025-01-02',generated_at:'2025-01-02T12:00:01Z',import_completed_at:'2025-01-02T12:00:00Z',primary_bank_id:'checking'};

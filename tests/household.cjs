@@ -1,3 +1,4 @@
+/** Check the household cash-buffer boundary without changing cash balances. */
 'use strict';
 const assert = require('node:assert/strict');
 require('../household.js');

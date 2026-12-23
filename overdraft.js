@@ -60,6 +60,7 @@
       out.push({ date: dates.addMonths(c.drawdown, n), amount: c.renewal_fee });
     return out.filter((e) => e.amount > 0);
   }
+  // Evaluate overdraft interest and fees using the bank balance and the configured terms.
   function calculate(snapshot, model, c, old = {}) {
     validate(c);
     const expiry = dates.addMonths(c.drawdown, c.term),

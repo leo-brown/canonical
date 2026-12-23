@@ -11,6 +11,7 @@ def cents(value):
     return int((Decimal(str(value)) * 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
 
 
+# Match a repayment to an entered mortgage using the available counterparty identification rules.
 def match_mortgage(entry, label, bank_id, mortgages):
     if entry.get('amount', 0) >= 0:
         return None
@@ -33,6 +34,7 @@ def match_mortgage(entry, label, bank_id, mortgages):
     return matches[0] if len(matches) == 1 else None
 
 
+# Choose the rate applicable to the requested date, including scheduled follow-on terms.
 def annual_rate_on(mortgage, date):
     if mortgage.get('repayment_style') == 'contractual_balance':
         return 0
@@ -65,6 +67,7 @@ def next_payment(as_of, day):
     return due.isoformat()
 
 
+# Derive the forecast loan record using the supplied statement balance and repayment evidence.
 def mortgage_record(key, mortgage, rows, as_of):
     # The entered balance is the authoritative starting point. Later recorded
     # instalments estimate equity growth; update the statement balance when verified.

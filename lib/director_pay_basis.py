@@ -15,6 +15,7 @@ def amount(value):
     return float("-" + text[1:-1] if text.startswith("(") else (text or "0"))
 
 
+# Collect the accounting evidence needed for salary, dividends and company profit assumptions.
 def build(db, as_of):
     read = lambda feed: (
         json.loads(r[0]) for r in db.execute("SELECT payload FROM records WHERE feed=?", (feed,))

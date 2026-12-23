@@ -134,6 +134,7 @@
         else button.removeAttribute('aria-current');
       }
     }
+    // Resolve the documented agreement attached to the displayed loan before showing its evidence.
     function agreementForLoan(loan) {
       return (
         (state.loanEvidence.agreements || []).find((a) => a.loan_id === loan.line_id && !a.evidence_only) ||
@@ -271,6 +272,7 @@
     function loanMetric(label, value, detail = '') {
       return `<div><span>${esc(label)}</span><strong>${esc(value)}</strong>${detail ? `<small>${esc(detail)}</small>` : ''}</div>`;
     }
+    // Build the loan detail view from the same repayment model used in the forecast.
     function openLoanDetails(name) {
       clearFinancingDetails();
       const loan = getLoanRecords().find((l) => l.name === name);

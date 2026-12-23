@@ -14,6 +14,7 @@
         token = 0,
         statement = null;
       const preferences = () => ({ bank, includeActual, allHistory, cashBasis: monzoDefaultPending ? 'xero-v1' : 'monzo-v1' });
+      // Render the current ledger request with the selected account, period and search state.
       function draw() {
         const { actuals, plan, model } = getState();
         const monzo = actuals.provider === 'monzo';

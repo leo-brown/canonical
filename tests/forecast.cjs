@@ -1,3 +1,4 @@
+/** Run the forecast invariants using standalone synthetic scenarios. */
 'use strict';
 const assert=require('node:assert/strict'), R=require('../rules.js'), L=require('../ledger.js'), Checks=require('../checks.js');
 const source={as_of:'2025-01-20',cash:1000,nodes:[

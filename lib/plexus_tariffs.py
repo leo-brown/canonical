@@ -41,6 +41,7 @@ def changes(event):
     return value if isinstance(value, list) else []
 
 
+# Read the carrier-related change from the documented service change data.
 def carrier_change(event):
     return next(
         (
@@ -57,6 +58,7 @@ def invoice_month(date):
     return (parsed.replace(day=28) + dt.timedelta(days=4)).strftime("%Y-%m")
 
 
+# Collect future tariff changes with their billing periods for the sales model.
 def normalize_tariffs(pack, previous=None):
     details = pack.get("watched_services", {})
     if not isinstance(details, dict):

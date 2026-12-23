@@ -1,3 +1,4 @@
+/** Exercise chart data, persisted line selection and temporary visibility with synthetic inputs. */
 'use strict';
 const assert = require('node:assert/strict');
 const Series = require('../analysis-series.js');

@@ -30,6 +30,7 @@
       return amount;
     });
   }
+  // Integrate the selected supplier payment occurrences into the forecast using the existing liability evidence.
   function apply(snapshot, plan, map, future, actual, months, resolved, R) {
     const source = snapshot.bills;
     if (!source) return null;

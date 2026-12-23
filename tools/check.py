@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+# Use the source checkout as the working base for static and synthetic integration checks.
 root = Path(__file__).resolve().parents[1]
 for path in root.rglob('*.py'):
     if '.git' not in path.parts:

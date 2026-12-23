@@ -419,6 +419,7 @@
         for (const name of ['units', 'unit_price']) $('rule-form').elements[name].oninput = total;
         total();
       }
+      // Show only fields appropriate to the selected rule type while keeping values in the shared form.
       const updateFields = () => {
         const loan = $('rule-form').elements.frequency.value === 'loan',
           share = $('rule-form').elements.frequency.value === 'sales_share';
@@ -678,6 +679,7 @@
         $('add-error').hidden = false;
       }
     });
+    // Populate VAT assumptions from the current plan before editing them.
     function openVatEditor() {
       const c = { ...CanonicalVAT.defaults, ...state.plan.vat_model },
         f = $('vat-form').elements;

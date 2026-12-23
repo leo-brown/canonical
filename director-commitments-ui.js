@@ -1,3 +1,4 @@
+/** Edit and display private director commitments using the shared model and saved plan. */
 (function (root) {
   'use strict';
   function create({ getState, $, esc, money, dateName, monthName, changed, renderWorkspace, alertError }) {
@@ -8,6 +9,7 @@
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format;
+    // Display saved director commitments from the current plan rather than duplicating their calculations here.
     function render() {
       const s = getState(),
         infos = s.model.directorCommitmentsInfo?.commitments || [];

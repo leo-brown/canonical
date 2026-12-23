@@ -1,9 +1,11 @@
+/** Shared level-payment mortgage and loan arithmetic. */
 (function (root, factory) {
   'use strict';
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CanonicalLoanMath = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  // Compute the level instalment over the remaining term, including a zero-interest calculation.
   function payment(amount, rate, months) {
     if (
       !Number.isFinite(amount) ||

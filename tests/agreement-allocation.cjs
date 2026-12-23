@@ -1,3 +1,4 @@
+/** Regression checks for cash allocation from documented agreements. */
 'use strict';
 const assert = require('node:assert/strict'), R = require('../rules.js');
 const source = {as_of:'2025-02-20', cash:100, nodes:[

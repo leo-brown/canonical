@@ -200,6 +200,7 @@
         $('pipe-dialog').showModal();
       }
       f.addEventListener('change', preview);
+      // Schedule the proposal preview so edits can be reflected without immediately saving them.
       const queuePreview = () => {clearTimeout(previewTimer); previewTimer = setTimeout(preview, 300);};
       for (const k of ['cash_buffer', 'cover_months', 'monthly_offer', 'offer_day']) f.elements[k].addEventListener('input', queuePreview);
       for (const k of [

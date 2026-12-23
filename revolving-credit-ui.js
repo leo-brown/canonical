@@ -115,6 +115,7 @@
           c.repay_lookahead +
           ' months of cash.';
       }
+      // Read the proposed terms and movement dates without changing the saved financing model.
       function draft() {
         const next = { ...original };
         for (const key of fields)

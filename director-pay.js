@@ -396,6 +396,7 @@
     }
     return { rows, years };
   }
+  // Resolve the owner allocations against the company-wide profit and cash constraints.
   function allocate(snapshot, plan, model, months, paymentCaps = {}) {
     const c = plan.director_pay,
       applyLock = lockEnabled(plan),
@@ -454,6 +455,7 @@
         'Estimated ex-VAT trading cash less payroll, known financing interest and non-cash assumptions; cap applies to annual post-tax profit. Capital, loan advances/principal and dividends are excluded. The estimate is not signed distributable accounts.',
     };
   }
+  // Apply the director-pay plan through the common forecast engine so its cash effect is included in the same model.
   function forecast(snapshot, plan, view, run) {
     const c = plan.director_pay;
     validate(c);

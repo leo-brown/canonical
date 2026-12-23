@@ -1,3 +1,4 @@
+/** Read-only loan detail and repayment progress calculations from the current evidence and forecast. */
 (function (root, factory) {
   'use strict';
   const rules = typeof module === 'object' && module.exports ? require('./rules.js') : root.CashflowRules;

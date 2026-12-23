@@ -34,6 +34,7 @@
       ? c.rate
       : clean(Math.expm1(12 * Math.log1p(monthly(c) / 100)) * 100);
   }
+  // Convert a displayed quote through the shared nominal rate basis before changing its period.
   function convert(rate, from, to) {
     if (!Number.isFinite(rate) || !periods.includes(from) || !periods.includes(to))
       throw Error('Enter a valid interest rate and period.');

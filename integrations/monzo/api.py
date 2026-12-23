@@ -37,6 +37,7 @@ class MonzoError(RuntimeError):
         super().__init__(message)
 
 
+# Keep provider errors bounded to the response handling layer; callers receive the normalized error.
 def request(path, token=None, query=None, form=None):
     url = API + path
     if query:
@@ -88,6 +89,7 @@ def refresh(settings, tokens):
     return updated
 
 
+# Store timing and refresh information beside the access token for later authenticated requests.
 def token_record(response, authorised_at=None):
     if not response.get('access_token') or not response.get('refresh_token'):
         raise ValueError('Monzo requires a confidential OAuth client with refresh tokens.')
@@ -104,6 +106,7 @@ def token_record(response, authorised_at=None):
     }
 
 
+# Discover eligible account records for the settings and import workflows.
 def accounts(token):
     records = request('/accounts', token).get('accounts')
     if not isinstance(records, list):

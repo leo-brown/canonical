@@ -1,3 +1,4 @@
+/** Core cashflow forecast engine: combine imported history with dated assumptions and aggregate the results. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -180,6 +181,7 @@
       return borrowingMath?.apply(snapshot, plan) || snapshot;
     }
 
+    // Apply the validated borrowing-derived overrides on a working plan rather than mutating the saved rules.
     function adjustedPlan(snapshot, plan) {
       const info = snapshot.borrowingAdjustmentInfo;
       if (plan._borrowingPrepared || !info) return plan;
@@ -193,6 +195,7 @@
       return { ...plan, _borrowingPrepared: true, rules: { ...plan.rules, ...overrides } };
     }
 
+    // Apply inherited group-level adjustments after the individual forecast rows have been prepared.
     function applyGroupAdjustments(
       snapshot,
       plan,

@@ -221,6 +221,7 @@
       let cursor = start,
         interest = 0,
         unused = 0;
+      // Accumulate interest between dated principal movements.
       const accrue = (until) => {
         const elapsed = days(cursor, until),
           fraction = elapsed / count;
@@ -463,6 +464,7 @@
       staged: calculate(c, c.strategy === 'buffer' ? 'buffer' : 'staged', baseline),
     };
   }
+  // Translate the facility calculation into the rows consumed by the common cash forecast.
   function forecastRows(c, result) {
     return [
       ['advance', 'Facility drawdowns', 'drawdown', 1],

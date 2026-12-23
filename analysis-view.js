@@ -136,6 +136,7 @@
         renderFinancingStatus();
       }
 
+      // Redraw from a shared model and width; the chart never changes forecast assumptions.
       function renderAnalysis() {
         readState();
         if (!model) return;
@@ -259,6 +260,7 @@
         if (event.target.closest('[data-review-loan-terms]')) reviewLoanTerms();
       });
 
+      // Use the already-plotted values for the focused month so the tooltip follows the selected lines.
       function showAnalysisMonth(index) {
         if (!analysisPlot) return;
         if (index === analysisHover && !$('analysis-tooltip').hidden) return;

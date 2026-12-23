@@ -14,6 +14,7 @@
     d.setUTCDate(Math.min(day, last));
     return d.toISOString().slice(0, 10);
   }
+  // Turn a director commitment into dated cash movements for the forecast horizon.
   function schedule(config) {
     if (
       config.settlement_date &&

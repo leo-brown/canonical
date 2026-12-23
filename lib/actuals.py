@@ -11,6 +11,7 @@ CASH_NAMES = set()
 LOAN_CODES = {}
 
 
+# Resolve the configured bank and liability account selections before interpreting cached reports.
 def configure_accounts(accounts):
     from runtime import config
     settings = config().get("xero", {})
@@ -92,6 +93,7 @@ def ident(*parts):
     return hashlib.sha256("|".join(str(x) for x in parts).encode()).hexdigest()[:20]
 
 
+# Replace the completed JSON file in one filesystem operation so readers see a consistent document.
 def atomic_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +122,7 @@ def records(db, feed):
         yield json.loads(payload)
 
 
+# Choose a cached report for the requested type without contacting the provider.
 def latest_report(db, name):
     row = db.execute(
         "SELECT r.feed,r.payload FROM records r JOIN feeds f ON f.name=r.feed WHERE r.feed LIKE ? AND f.status='Complete' ORDER BY r.feed DESC LIMIT 1",
@@ -167,6 +170,7 @@ def description(text, fallback):
     return re.sub(r"\s+", " ", text).strip(" -–,./")[:120] or fallback
 
 
+# Infer a baseline forecasting rule from the cadence and amounts of recorded historical movements.
 def infer(history, dates, as_of):
     completed = sorted(k for k in history if k < as_of[:7] and abs(history[k]) >= 1)
     # Inactive lines must not keep growing simply because they once recurred.
@@ -479,6 +483,7 @@ def reconciliation_status(db, accounts, as_of):
     }
 
 
+# Collect the cached recurring invoice and open receivable evidence used by the sales projections.
 def recurring_sales(db, as_of):
     row = db.execute(
         "SELECT status,complete,started FROM feeds WHERE name='RepeatingInvoices'"
@@ -1499,6 +1504,7 @@ def build(database):
     return output
 
 
+# Load the configured private cache and publish its normalized actuals through the CLI entry point.
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--database", required=True)

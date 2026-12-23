@@ -29,6 +29,7 @@
   function peekDebt(actuals, plan, model, evidence) {
     return model ? match(actuals, plan, model, evidence).value : null;
   }
+  // Cache a debt calculation only while its input references still match the current forecast.
   function debt(actuals, plan, model, evidence) {
     if (!model) return null;
     const saved = match(actuals, plan, model, evidence);

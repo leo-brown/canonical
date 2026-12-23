@@ -1,3 +1,4 @@
+/** Render the sales model charts and their shared monthly hover details. */
 (function (root) {
   'use strict';
   function create({ getState, $, esc, money, monthName }) {
@@ -33,6 +34,7 @@
       guide.setAttribute('x2', x);
       guide.removeAttribute('hidden');
     }
+    // Draw sales additions, losses and recurring revenue from the same calculated sales projection.
     function render() {
       const s = getState(),
         element = $('sales-model-chart'),

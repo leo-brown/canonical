@@ -1,3 +1,4 @@
+/** Read-only sales projections for the business analysis display. */
 (function (root, factory) {
   'use strict';
   const node = typeof module === 'object' && module.exports,
@@ -6,6 +7,7 @@
   else root.CanonicalSalesAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (R) {
   'use strict';
+  // Derive the sales analysis from the current plan and forecast for the selected months.
   function project(snapshot, plan, model) {
     const current = snapshot.as_of.slice(0, 7),
       m = plan.sales_model || {},

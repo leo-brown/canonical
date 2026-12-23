@@ -38,6 +38,7 @@
   }
   // Worker completion follows snapshot publication by a few seconds. A completed
   // job can therefore be newer while still referring to the exact loaded data.
+  // Use the data publication and reconciliation identifiers together to detect an unchanged snapshot.
   function sameBankSnapshot(a, b) {
     if (!a?.generated_at || !b?.generated_at) return false;
     return ['as_of', 'generated_at', 'import_completed_at', 'data_updated_at',

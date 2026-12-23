@@ -32,6 +32,7 @@ def column(number):
     return out
 
 
+# Check the exported dimensions and values before producing any workbook XML.
 def validate(data):
     if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] != 1:
         raise ValueError('Unknown export version')
@@ -148,6 +149,7 @@ def row_height(label, depth=0):
     return min(409, 14 * sum(max(1, math.ceil(len(line) / width)) for line in label.split('\n')))
 
 
+# Serialize the forecast rows and month groups directly into the spreadsheet worksheet.
 def write_sheet(stream, data, styles):
     cols = periods(data)
     last = column(2 + len(cols))

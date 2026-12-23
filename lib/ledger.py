@@ -19,6 +19,7 @@ from actuals import (
 )
 
 
+# Generate the month range used when bucketing historical statements.
 def months(first, last):
     year, month = map(int, first.split("-"))
     while f"{year:04d}-{month:02d}" <= last:
@@ -28,6 +29,7 @@ def months(first, last):
             year, month = year + 1, 1
 
 
+# Read the recorded bank statement transactions from the cached Xero records in date order.
 def extract(db, snapshot):
     as_of, report = latest_report(db, "BankSummary")
     if as_of != snapshot["as_of"]:

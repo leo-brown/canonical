@@ -33,6 +33,7 @@ def sync_window(at=None, next_only=False):
     return next((s for s in reversed(slots) if s <= local), slots[-1] - dt.timedelta(days=1))
 
 
+# Queue the scheduled Xero worker only when the configured module and sync window permit it.
 def queue_scheduled_refresh():
     if not active("xero"):
         return
@@ -68,6 +69,7 @@ def queue_scheduled_refresh():
         atomic_json(STATE / "sync-status.json", {"status": "queued", "message": "Scheduled Xero update queued (08:00 / 18:00 UK time).", "requested_at": request["requested_at"]})
 
 
+# Dispatch pending refresh requests while respecting the shared lock and provider configuration.
 def main():
     if config().get('modules', {}).get('monzo', {}).get('enabled') is True:
         from monzo_refresh import run

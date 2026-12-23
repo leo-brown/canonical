@@ -1,3 +1,4 @@
+/** Edit and compare funding strategy proposals using stored criteria and ratings. */
 (function (root) {
   'use strict';
   const criteria = [
@@ -60,6 +61,7 @@
         const active = sort.key === key;
         return `<th scope="col" aria-sort="${active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="strategy-sort" data-strategy-sort="${key}">${name}<span aria-hidden="true">${active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>`;
       }
+      // Render the current set of proposals using the selected score and sorting state.
       function draw() {
         const rows = sortedRows(data.categories, sort);
         host.innerHTML = `<p id="strategy-score-help" class="strategy-score-help">Rate each factor from 1 to 10. Higher is always better: more affordable, safer, less disruptive, more likely to succeed and a better fit. Equally weighted, up to 50 points. Complete all five for a total.</p>

@@ -12,6 +12,7 @@
       $('forecast-history-status').textContent = text;
       $('forecast-history-status').classList.toggle('error', error);
     }
+    // Capture the calculated forecast and the essential input identity used for later comparisons.
     function payload(label, manual) {
       const s = getState();
       if (

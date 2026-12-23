@@ -2769,8 +2769,8 @@ main {
 .analysis-line-toggle { gap:7px; padding:4px 6px 4px 8px; border-radius:4px 0 0 4px; }
 .analysis-active-line > .analysis-line-remove { color:var(--muted); font-size:17px; line-height:1; padding:3px 7px; min-width:27px; border-left:1px solid #dce5df; border-radius:0 4px 4px 0; }
 .analysis-active-line > .analysis-line-remove:hover { background:#f6e9e8; color:#a03732; }
-.analysis-active-line.is-muted { background:white; border-color:#dce5df; }
-.analysis-active-line.is-muted .analysis-line-label { color:var(--muted); text-decoration:line-through; }
+.analysis-active-line.is-muted { background:white; border-color:#c9d5ce; border-style:dashed; }
+.analysis-active-line.is-muted .analysis-line-label { color:var(--muted); }
 .analysis-active-line.is-muted .analysis-line-swatch { opacity:.35; }
 .analysis-line-swatch { display:inline-block; width:15px; height:3px; border-radius:2px; background:currentColor; flex:0 0 auto; }
 .analysis-line-swatch.account-swatch { width:9px; height:9px; border-radius:2px; }

@@ -4,6 +4,12 @@
 
 Keep the deployed private configuration, bank caches and forecast data. Take the usual private backup before updating source. Work from the existing checkout or a staging checkout of this branch.
 
+### One-time source history update
+
+The public repository history was corrected to remove an installation-specific reference. Checkouts from before this correction can receive a non-fast-forward error on the first pull. Fetch the updated `main` and compare the local source and commits against it. If the checkout has no unpublished source commits or tracked edits to retain, save a private Git bundle of its current `HEAD` and run `git reset --keep origin/main` to align it with the corrected history. For installations with unpublished source changes, integrate those changes in a separate staging checkout of the updated `main` before deployment. Keep private financial data outside the source checkout throughout.
+
+### Normal update
+
 ```sh
 git switch main
 git pull --ff-only origin main

@@ -43,6 +43,7 @@ def response(data):
     return data["response"]
 
 
+# Convert the returned service and pipeline payload into the compact private cache used by the model.
 def normalize(pack, synced_at, previous=None):
     recurring = response(pack["recurring"])
     overview = response(pack["summary"])
@@ -177,6 +178,7 @@ def normalize(pack, synced_at, previous=None):
     }
 
 
+# Fetch the requested service information under the configured account scope and limits.
 def fetch_pack(key, opener=None, pause=time.sleep, watched=()):
     opener = opener or urllib.request.build_opener(NoRedirect())
     feeds = [

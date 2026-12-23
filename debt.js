@@ -22,6 +22,7 @@
   }
 
   /** Keep enough of the shared forecast to reach each entered repayment term. */
+  // Select the forecast model used by debt calculations so loans and cash share the same time horizon.
   function projectionModel(snapshot, plan, model, evidence) {
     let count = Math.max(model.futureMonths.length, 24);
     const current = snapshot.as_of.slice(0, 7);

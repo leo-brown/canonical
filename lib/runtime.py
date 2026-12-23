@@ -7,6 +7,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parent
 
+# Resolve and load the private installation configuration used by the worker.
 def config():
     path = Path(os.environ.get('CANONICAL_CONFIG_FILE', ROOT / '.canonical/config.json'))
     if not path.exists():
@@ -18,6 +19,7 @@ def config():
         raise ValueError('Invalid deployment configuration')
     return value
 
+# Locate private state using the configured paths independently of the source checkout.
 def storage(name, default):
     value = Path(config().get('storage', {}).get(name, default))
     if not value.is_absolute():

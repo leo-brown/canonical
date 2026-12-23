@@ -16,6 +16,7 @@ from monzo_refresh import merge_ranges, select_accounts
 from ledger import publish_ledger
 
 
+# Create a synthetic provider-format transaction for deterministic normalization tests.
 def tx(id, amount, category='general', name='Shop', transfer=None, decline=None):
     return {'id': id, 'created': '2025-01-10T11:30:00Z', 'amount': amount, 'currency': 'GBP',
             'category': category, 'merchant': {'name': name}, 'settled': '2025-01-11T00:00:00Z',
@@ -27,6 +28,7 @@ def account(id, name, balance, *rows):
             'cache': {'coverage_start': '2025-01-01', 'transactions': {row['id']: row for row in rows}}}
 
 
+# Exercise coverage, classification and balance reconciliation without calling a live provider.
 class MonzoActuals(unittest.TestCase):
     def test_multiple_accounts_preserve_balances_and_transfer_legs(self):
         first = account('acc_a', 'Joint', 15000, tx('a', 10000, 'income', 'Salary'), tx('b', -2000, 'groceries'), tx('c', -5000, 'transfers', 'Saving', 'shared'), tx('d', -3000, decline='INSUFFICIENT_FUNDS'))

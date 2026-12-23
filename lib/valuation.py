@@ -85,6 +85,7 @@ def header_date(text):
     return None
 
 
+# Extract the dated card liability history from the retained balance sheet evidence.
 def credit_card_history(db, accounts, as_of):
     from actuals import balance_sheet_columns
     cards = {key for key,a in accounts.items() if a.get('Type') == 'BANK' and (a.get('BankAccountType') == 'CREDITCARD' or 'credit card' in a.get('Name','').lower())}
@@ -112,6 +113,7 @@ def credit_card_history(db, accounts, as_of):
     return result
 
 
+# Construct the historical earnings and balance evidence used for projections.
 def build(db, as_of):
     accounts = {json.loads(p)['AccountID']: json.loads(p) for (p,) in db.execute("SELECT payload FROM records WHERE feed='Accounts'")}
     org = next((json.loads(p) for (p,) in db.execute("SELECT payload FROM records WHERE feed='Organisation'")), {})

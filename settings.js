@@ -1,3 +1,4 @@
+/** Manage private workspace/provider settings, Monzo authorisation and import status in the browser. */
 'use strict';
 const form = document.getElementById('settings-form'),
   fields = document.getElementById('settings-fields'),
@@ -119,6 +120,7 @@ function render(data) {
   }
   fields.disabled = false;
 }
+// Send the edited module settings with the current revision, preserving server-held secrets when their inputs are blank.
 async function saveSettings() {
   fields.disabled = true;
   status.textContent = 'Saving…';
@@ -186,6 +188,7 @@ function accountCoverage(account) {
   const complete = account.history_complete ?? (opened && account.history_from <= opened);
   return `${Number(account.transactions || 0).toLocaleString('en-GB')} transactions • ${complete ? 'complete to account opening' : 'history from ' + account.history_from}${opened && !complete ? ' • opened ' + opened : ''}`;
 }
+// Display discovered bank accounts and retain the selected main account when it remains eligible.
 function renderMonzoAccountOptions() {
   const container = document.getElementById('monzo-account-options');
   const select = form.elements.monzo_account_ids;
@@ -366,6 +369,7 @@ document.getElementById('monzo-disconnect').addEventListener('click', async () =
 let monzoPollTimer;
 let accountSelectionDirty = false;
 form.elements.monzo_account_ids.addEventListener('change', () => { accountSelectionDirty = true; });
+// Poll the current import job until the settings screen can show its updated status.
 function followMonzoStatus() {
   clearTimeout(monzoPollTimer);
   monzoPollTimer = setTimeout(async () => {

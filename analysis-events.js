@@ -39,6 +39,7 @@
   }
 
   /** Exact event dates annotate a month-end series value, never a second cash movement. */
+  // Build dated financing annotations from the active forecast and evidence; these are chart markers, not cash movements.
   function collect(model, debt = {}, agreements = []) {
     const months = model.months || [],
       closing = model.closing || [],

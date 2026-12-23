@@ -151,6 +151,7 @@
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, v]) => ({ date, amount: v / 100 }));
   }
+  // Model the drawdown and repayments using the configured sales receipts and fixed fee.
   function calculate(c, months, eligible, asOf, oldInfo, oldRule, oldEvents = []) {
     validate(c);
     if (c.drawdowns) return calculateStaged(c, months, eligible, asOf, oldRule, oldEvents);
@@ -450,6 +451,7 @@
       oldEvents = baseline.map.get(c.existing_id)?.cash_events || [],
       end = helpers.monthAdd(c.drawdown, c.cover_months - 1),
       maxDraw = Math.floor(c.monthly_offer / 25000) * 25000;
+    // Assess a proposed advance against the forecast context before applying it.
     const evaluate = () => {
       const compiled = {
         ...c,

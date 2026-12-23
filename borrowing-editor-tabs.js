@@ -32,6 +32,7 @@
       }
       form.querySelector('.dialog-heading').after(nav);
       nav.after(panes.terms, panes.usage, panes.costs);
+      // Move existing fields into type-specific panes, preserving them in the same form for submission.
       const move = (el, pane, kind) => {
         if (!el) return;
         if (kind) el.dataset.borrowingKind = kind;

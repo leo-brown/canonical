@@ -1,6 +1,8 @@
+/** Display the dated cashflow timing analysis for the current forecast. */
 (function (root) {
   'use strict';
   function create({ getState, $, esc, money, dateName, monthName, changed, renderWorkspace, alertError }) {
+    // Display timing comparisons from the latest calculated forecast.
     function render() {
       const s = getState(),
         t = s.plan.cash_timing || {

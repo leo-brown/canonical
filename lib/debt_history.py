@@ -18,6 +18,7 @@ def month_end(month):
     return f"{year:04d}-{number:02d}-{calendar.monthrange(year,number)[1]:02d}"
 
 
+# Generate the completed month-end dates whose accrued debt reports should be retained.
 def required_months(start, as_of):
     last = month_add(as_of, -1)
     month = start[:7]
@@ -30,6 +31,7 @@ def required_months(start, as_of):
     return months
 
 
+# Find previously retained reports to avoid fetching the same history again.
 def cached_months(db):
     dates = set()
     query = "SELECT r.feed,r.payload FROM records r JOIN feeds f ON f.name=r.feed WHERE (r.feed LIKE 'Reports/BalanceSheet/%' OR r.feed LIKE 'Reports/BalanceSheetMonthly/%') AND f.status='Complete'"

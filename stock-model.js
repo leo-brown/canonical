@@ -8,6 +8,7 @@
   'use strict';
   const pence = (value) => Math.round((value + Number.EPSILON) * 100),
     round = (value) => pence(value) / 100;
+  // Prefer recorded installations for past months and the sales projection for future months.
   function connections(snapshot, projection, month) {
     const current = snapshot.as_of.slice(0, 7),
       cache = snapshot.plexus;

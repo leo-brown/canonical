@@ -58,6 +58,7 @@
     date.setUTCDate(Math.min(day, last));
     return date.toISOString().slice(0, 10);
   }
+  // Reconstruct the original contractual repayment schedule for matching against documented cash.
   function originalSchedule(rule, amount) {
     if (!loanMath || !rule?.loan || !/^20\d{2}-\d{2}-\d{2}$/.test(rule.anchor || ''))
       throw Error('Original loan terms are missing for repayment matching.');
@@ -91,6 +92,7 @@
     }
     return scheduled;
   }
+  // Validate and allocate documented borrowing events on a derived snapshot; preserve the imported cash source.
   function apply(snapshot, plan) {
     const configs = plan.borrowing_adjustments || [],
       previous = snapshot.borrowingAdjustmentInfo,

@@ -8,6 +8,7 @@
   'use strict';
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b),
     round = (n) => Math.round(n * 100) / 100;
+  // Capture totals and stable row identifiers together with their actual-plus-forecast and forecast-only values.
   function report(model, debt, plan) {
     return {
       months: model.months,

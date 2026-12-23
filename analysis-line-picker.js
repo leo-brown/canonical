@@ -51,6 +51,7 @@
         return matches.length ? `<div class="analysis-picker-results">${matches.map(({series, context}) => row(series, context)).join('')}</div>`
           : '<p class="analysis-picker-empty">No matching chart lines.</p>';
       }
+      // Keep the picker scroll position and focused control stable when a selection redraws the graph.
       function renderOptions(focus = null) {
         if (!dialog.open || !chart) return;
         const scroll = options.scrollTop;
@@ -68,6 +69,7 @@
         options.scrollTop = scroll;
         if (focus) options.querySelector(focus)?.focus({ preventScroll:true });
       }
+      // Render selection and visibility independently: a hidden series remains in the legend until removed.
       function render(data) {
         chart = data;
         if ((tab === 'spending' && !chart.personal) || (tab === 'accounts' && !chart.accountLines.length)) tab = 'overview';

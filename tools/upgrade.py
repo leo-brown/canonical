@@ -21,6 +21,7 @@ def read_json(path):
     return data
 
 
+# Resolve an existing private deployment location before checking or applying defaults.
 def private_path(value, label):
     path = Path(value).expanduser()
     if not path.is_absolute():
@@ -31,6 +32,7 @@ def private_path(value, label):
     return path
 
 
+# Review the current configuration and dataset before making the compatible private configuration changes.
 def upgrade(config_file, preset=None, data_dir=None, xero_dir=None, check=False):
     path = private_path(config_file, 'Configuration')
     if not path.is_file():

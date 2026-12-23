@@ -1,3 +1,4 @@
+/** Application coordinator: load private state, persist plan and view changes, and direct feature panels to the shared forecast. */
 'use strict';
 const $ = (id) => document.getElementById(id),
   R = CashflowRules,
@@ -80,6 +81,7 @@ let syncTimer = null,
 const viewKey = 'canonical.cashflow.view.v1';
 let restoringView = false,
   viewTimer;
+// Browser preferences control presentation, separately from the saved financial model.
 function readView() {
   try {
     const v = JSON.parse(localStorage.getItem(viewKey));
@@ -767,6 +769,7 @@ function availableTab(tab) {
   return tab;
 }
 // Tab changes draw only a missing panel; navigation never recalculates money.
+// Resolve enabled feature tabs and render the chosen panel using the current model.
 function switchTab(tab, bringIntoView = false) {
   tab = availableTab(tab);
   if (!$('forecast-panel').hidden)
@@ -809,6 +812,7 @@ function switchTab(tab, bringIntoView = false) {
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
 }
+// Poll the import worker and only replace the calculated inputs when a newer bank snapshot is available.
 async function checkSync() {
   if (!providerModules.xero?.active && !providerModules.monzo?.connected && !providerModules.monzo?.temporary_ready) return;
   try {

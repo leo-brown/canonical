@@ -9,6 +9,7 @@ data/
 var/
 config/*.json
 !config/*.example.json
+**/config.json
 **/actuals.json
 **/rules.json
 **/profile.json
@@ -17,6 +18,11 @@ config/*.json
 **/loan-dates.json
 **/plexus.json
 **/plexus-api-key
+**/plexus-watch.json
+**/strategy.json
+**/valuation.json
+**/refresh-request.json
+**/sync-status.json
 **/settings.ini
 *.sqlite
 *.sqlite3
@@ -28,6 +34,13 @@ config/*.json
 *.p12
 *.pfx
 *.pdf
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.ofx
+*.qif
+*.qfx
 *.zip
 *.log
 __pycache__/
@@ -43,3 +56,4 @@ coverage/
 
 **/monzo-reconciliation.json
 **/monzo-reconciliation-status.json
+**/monzo-scheduled.json

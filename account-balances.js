@@ -15,6 +15,7 @@
     const periods = accounts(actuals).flatMap(account => Object.keys(actuals.account_cash_history[account.id]?.months || {}));
     return [first, ...periods].sort()[0];
   }
+  // Apply the combined-history coverage boundary consistently to values used in shared charts.
   function combined(actuals, model, values = model.closing) {
     if (!accounts(actuals).length) return values;
     const first = actuals.monzo_history_from?.slice(0, 7) || actuals.months[0];
@@ -44,6 +45,7 @@
       }),
     }));
   }
+  // Project protected pot balances separately, so existing cash is only allocated once.
   function reserved(actuals, model) {
     const reserves = actuals?.reserved_cash || [];
     const currentMonth = actuals.as_of.slice(0, 7);

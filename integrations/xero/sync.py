@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 from runtime import XERO, STATE, config as deployment_config, xero_settings
 from valuation import report_specs as valuation_report_specs, publish as publish_valuation
 
+# Publish a derived snapshot after the retained provider cache is ready.
 def publish(db):
     # Optional legacy evidence adapter; never shipped inside a clean release.
     path = deployment_config().get('legacy_publish_adapter')
@@ -129,6 +130,7 @@ class Xero:
         return payload
 
 
+# Construct the report and transaction feed list for the requested history.
 def feeds(start):
     invoices = ('invoices', 'transactions')
     payments = ('payments', 'transactions')
@@ -168,6 +170,7 @@ def scope_allowed(token, scopes):
     return any(f'accounting.{scope}.read' in granted or f'accounting.{scope}' in granted for scope in scopes)
 
 
+# Resume an individual feed at its recorded checkpoint within the current request budget.
 def sync_feed(db, xero, spec, force, cache_name=None):
     endpoint, key, ident, mode, scopes, params = spec
     report_name = cache_name or (endpoint + '/' + str(params.get('date', params.get('toDate'))) if mode == 'report' else endpoint)
@@ -250,6 +253,7 @@ def sync_feed(db, xero, spec, force, cache_name=None):
         cursor = next_cursor
 
 
+# Coordinate the private cache updates and publish only from the retained source data.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--status', action='store_true', help='Read local cache status only')

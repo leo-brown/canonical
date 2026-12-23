@@ -1,3 +1,4 @@
+/** Synthetic personal account balances, combined coverage and business compatibility. */
 'use strict';
 const assert = require('node:assert/strict');
 const balances = require('../account-balances.js');

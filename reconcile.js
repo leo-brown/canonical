@@ -1,3 +1,4 @@
+/** Transaction reconciliation controls, revisioned changes and review navigation for the imported bank ledger. */
 (function (root) {
 'use strict';
 root.CanonicalReconciliationView = {
@@ -66,6 +67,7 @@ function categorySelect(row) {
   if (select.selectedIndex < 0) select.append(new Option(categoryName(row.category),row.category,true,true));
   return select;
 }
+// Present the current classification and remember scope for each imported transaction.
 function makeRow(row) {
   const tr = element('tr');
   const date = element('td', dates.format(new Date(row.date + 'T00:00:00Z'))); date.append(element('small',row.bank_name));
@@ -154,6 +156,7 @@ async function load() {
     render(data);message();
   } catch(error){if(run===generation) message(error.message,true);}
 }
+// Submit revisioned reconciliation changes and reload the review; the status poll tracks worker application.
 async function saveChanges(changes, action='save', extra={}) {
   if(saving||!current)return;
   saving=true;

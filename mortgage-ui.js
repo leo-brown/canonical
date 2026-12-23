@@ -1,9 +1,11 @@
+/** Edit lender statement terms and wait for the reconciliation worker to update the calculated mortgage forecast. */
 (function (root) {
   'use strict';
   root.CanonicalMortgageUI = {
     create({ $, api, getState, onUpdated }) {
       let id;
       const dialog = $('mortgage-terms-dialog'), form = $('mortgage-terms-form'), status = $('mortgage-terms-status');
+      // Populate the form from the selected lender statement; use the labels appropriate to contractual or reducing-balance repayments.
       const open = mortgageId => {
         const loan = getState().actuals?.loans?.find(item => item.mortgage?.id === mortgageId);
         if (!loan) return;
@@ -20,6 +22,7 @@
         if (!dialog.open) dialog.showModal();
       };
       $('mortgage-terms-close').onclick = () => dialog.close();
+      // Save the terms against the current reconciliation revision and wait for the updated loan model.
       form.onsubmit = async event => {
         event.preventDefault();
         const button = form.querySelector('button[type=submit]');

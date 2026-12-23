@@ -321,6 +321,7 @@
       }
       return m;
     }
+    // Refresh the preview using the current draft rather than the last saved sales plan.
     function updateSalesEditorPreview(event) {
       if (event?.target?.matches('[data-growth-field="start"]'))
         $('sales-model-form').elements.growth_preview_month.value = event.target.value;

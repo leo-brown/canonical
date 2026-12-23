@@ -1,3 +1,4 @@
+/** Allocate forecast income to dated receipt parts and link collection movements without duplicating cash. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -56,6 +57,7 @@
 
   // Invoice/template dates supply current cash timing; future monthly planning
   // income is built separately so arrears do not inflate the recurring run rate.
+  // Schedule recurring sales cash receipts from the underlying dates and assumptions.
   function recurringSchedule(snapshot, months, plan = {}, allocation = receiptAllocations(snapshot, plan)) {
     const result = {
       recurring: months.map(() => 0),

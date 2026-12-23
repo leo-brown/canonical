@@ -153,6 +153,7 @@
       issues: saved.debt.issues,
     };
   }
+  // Combine recorded trailing earnings and forecast periods for a comparable valuation series.
   function project(actuals, plan, model, data, month, multiple = 8, evidence = {}) {
     if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw Error('Choose a valid valuation month.');
     enterpriseValue(1, multiple);

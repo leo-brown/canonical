@@ -343,6 +343,7 @@
     cache.set(model, { key, actuals, plan, rows: result });
     return result;
   }
+  // Combine the selected recorded and forecast periods while preserving the statement running balance.
   function statement(actuals, plan, model, data, { includeActual = false, allHistory = false } = {}) {
     const first = allHistory ? data.from : model.months[0] + '-01',
       last = allHistory ? actuals.as_of : R.dayInMonth(model.months.at(-1), 31),

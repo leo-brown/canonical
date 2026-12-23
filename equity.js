@@ -57,6 +57,7 @@
       existing_holders_percent: c.ownership_percent === null ? null : 100 - c.ownership_percent,
     };
   }
+  // Return the scenario through the normal forecast engine with the proposed equity funding applied.
   function forecast(snapshot, plan, view, run) {
     const configs = plan.financing_models.filter((c) => c.type === 'equity');
     configs.forEach(validate);

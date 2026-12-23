@@ -1,3 +1,4 @@
+/** Financial invariants and synthetic regression scenarios for the dashboard and test runner. */
 (function (root, factory) {
   'use strict';
   const node = typeof module === 'object' && module.exports;
@@ -146,6 +147,7 @@
     };
     return { snapshot, plan };
   }
+  // Exercise standalone financial scenarios with synthetic fixtures and explicit expected outcomes.
   function regressions() {
     return [
       {
@@ -848,6 +850,7 @@
       },
     ];
   }
+  // Check the calculated model as a whole, including its hierarchy and month-by-month totals.
   function checkForecast(out, currentMonth = out.months[0]) {
     const count = out.months.length,
       children = new Map(),
@@ -895,6 +898,7 @@
           );
     }
   }
+  // Run independent checks in sequence and record failures or skipped checks without editing the forecast.
   async function run({ read, documentCheck, protectionCheck, viewCheck, onResult = () => {}, signal } = {}) {
     const report = { version: 1, started_at: new Date().toISOString(), results: [] };
     async function check(id, title, fn, ready = true) {

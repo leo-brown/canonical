@@ -124,6 +124,7 @@
         renderLegacy();
         renderCommitments();
       }
+      // Read the editable form into a draft plan before validation and saving.
       function draft() {
         const { plan } = getState(),
           old = plan.director_pay,

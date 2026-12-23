@@ -9,6 +9,7 @@
       minimumFractionDigits: 2,
       maximumFractionDigits: 3,
     }).format;
+    // Present the available borrowing classifications from the current model and documented evidence.
     function renderBorrowing() {
       const { actuals, plan } = getState(),
         effective = CashflowRules.adjustedSnapshot(actuals, plan),

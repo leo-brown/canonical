@@ -24,6 +24,7 @@
           )
           .join('') || '<p>No projection exceptions are configured.</p>';
     }
+    // Refresh the displayed exception review after a change to the underlying plan.
     function refresh() {
       if ($('projection-exceptions-dialog').open) {
         render();

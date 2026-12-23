@@ -1,3 +1,4 @@
+/** Manage group hierarchy, inherited forecast rules and aggregation order. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -141,6 +142,7 @@
   // Only hierarchy structure is cached, never cash values. The same working
   // Map is summed repeatedly during one forecast; model stages can add rows.
   const topologyCache = new WeakMap();
+  // Cache the child-first ordering only while the model hierarchy entries still match.
   function groupTopology(map) {
     const saved = topologyCache.get(map);
     if (saved && saved.entries.length === map.size) {

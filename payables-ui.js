@@ -1,3 +1,4 @@
+/** Display and edit supplier payable assumptions using the existing forecast and liability data. */
 (function (root) {
   'use strict';
   function create({ getState, $, esc, money, dateName, monthName, changed, renderWorkspace, alertError }) {
@@ -7,6 +8,7 @@
     try {
       $('bills-search').value = localStorage.getItem(searchKey) || '';
     } catch {}
+    // Find the payable projection belonging to this supplier rule for the current display.
     function resultFor(id) {
       return getState().model?.billsInfo?.bills.find((row) => row.id === id);
     }

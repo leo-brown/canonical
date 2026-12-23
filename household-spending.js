@@ -1,3 +1,4 @@
+/** Aggregate household spending from the reconciled ledger and model, with a shared category structure for Analysis and Spending. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -103,6 +104,7 @@
     };
   }
 
+  // Identify complete months so a partial statement period cannot distort actual monthly averages.
   function coverage(snapshot, year) {
     const asOf = snapshot.as_of.slice(0, 7);
     const months = (snapshot.months || []).filter(m => m.startsWith(year) && m <= asOf);
@@ -115,6 +117,7 @@
     return { months, complete, partial: complete.length !== 12 };
   }
 
+  // Use the same categories for calendar-year actuals and forecasting, keeping the periods distinct.
   function summarize(snapshot, forecast, selectedYear, selectedMonth = '') {
     const available = [...new Set((snapshot.months || []).map(m => m.slice(0, 4)))].sort();
     const year = available.includes(String(selectedYear)) ? String(selectedYear) : available.at(-1);

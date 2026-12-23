@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Resolve the private paths and create a complete, empty set of runtime files for a new workspace.
 def initialize(configuration, data_dir, xero_dir=None, base_path='', preset='personal'):
     configuration, data_dir = Path(configuration).resolve(), Path(data_dir).resolve()
     xero_dir = Path(xero_dir or data_dir.parent / 'xero').resolve()

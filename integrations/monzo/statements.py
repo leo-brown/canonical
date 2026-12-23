@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 LONDON = ZoneInfo('Europe/London')
 
 
+# Supplement the imported Monzo statement with each enabled private statement account.
 def include_statements(accounts, rows, state, as_of):
     registered = state.get('statement_accounts') or {}
     old_statement_ids = {a['id'] for a in accounts if a.get('source') == 'statement'}

@@ -1,3 +1,4 @@
+/** Display and manage the shared financial, source and interface checks in the dashboard. */
 (function (root) {
   'use strict';
   function create({ getWorkspace, money, prepareViews }) {
@@ -182,6 +183,7 @@
       $('checks-summary').textContent =
         'Running checks · ' + $('checks-results').children.length + ' complete';
     }
+    // Coordinate the report UI with the shared checks, so each result can be displayed as it finishes.
     async function run() {
       if (running) return;
       document.querySelector('.workspace-options').open = false;

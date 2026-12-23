@@ -6,6 +6,7 @@
       const dialog = $('equity-dialog'),
         form = $('equity-form');
       let editing = null;
+      // Populate the editor with the currently configured raise and leave the forecast engine to price its effect.
       function open(id) {
         const { plan, model } = getState(),
           c = plan.financing_models.find((c) => c.id === id);

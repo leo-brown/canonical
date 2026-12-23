@@ -1,3 +1,4 @@
+/** Calendar, collection and supplier due-date helpers for the dated cash ledger. */
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -39,6 +40,7 @@
   }
   // England and Wales bank holidays. Exceptional one-off holidays remain estimates.
   const holidays = new Map();
+  // Construct the calendar used for dated collection and supplier-payment adjustments.
   function bankHolidays(year) {
     if (holidays.has(year)) return holidays.get(year);
     const dates = new Set(),
@@ -110,6 +112,7 @@
       date = businessRoll([normal, due || invoiceDate, notice].sort().at(-1));
     return { date, payout_date: businessDays(date, 2) };
   }
+  // Translate supplier credit terms into the corresponding contractual payment date.
   function supplierDue(date, terms) {
     if (!terms) return date;
     const days = terms.days || 0;

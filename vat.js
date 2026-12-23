@@ -1,3 +1,4 @@
+/** Compute forecast VAT from the existing rules, tax periods and payment timing. */
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -17,6 +18,7 @@
       input_overrides: {},
     },
     cents = (n) => Math.round(n * 100);
+  // Calculate VAT movements from the eligible sales and expense projections for the configured periods.
   function apply(snapshot, plan, map, future, actual, months, R) {
     if (!snapshot.vat || !plan.vat_model?.enabled) return null;
     const config = { ...defaults, ...plan.vat_model },

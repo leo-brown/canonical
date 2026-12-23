@@ -1,3 +1,4 @@
+/** Calculate dated repayment, growth and rule override schedules for the forecast. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -10,6 +11,7 @@
   'use strict';
   const { cents, monthIndex, monthAdd, dayInMonth } = utils;
 
+  // Identify recurring outgoing loan instalments so later scheduling can treat unpaid current-month payments correctly.
   function recurringRepayment(node, rule) {
     return (
       !!(node.loan_family || /^manual:vehicle:[a-z]{2}\d{2}[a-z]{3}$/.test(node.id)) &&
@@ -257,6 +259,7 @@
     };
   }
 
+  // Determine how many scheduled growth changes have occurred for the requested period.
   function growthSteps(rule, month) {
     const anchor = (rule.growth_anchor || month).slice(0, 7);
     let steps = 0;

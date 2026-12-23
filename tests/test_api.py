@@ -22,6 +22,7 @@ init = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(init)
 
 
+# Run a local HTTP application against an isolated private fixture for each integration test.
 class ModuleApi(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='canonical-http-test-')

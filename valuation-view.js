@@ -1,3 +1,4 @@
+/** Display and compare indicative enterprise and equity valuations using cached accounting data. */
 (function (root) {
   'use strict';
   root.CanonicalValuationView = {
@@ -21,6 +22,7 @@
           localStorage.setItem(key, JSON.stringify({ month: chosen, multiple, discountRate }));
         } catch {}
       };
+      // Recalculate the displayed valuation from the cached accounting evidence and current forecast inputs.
       function draw() {
         if (!data) return;
         const state = getState();

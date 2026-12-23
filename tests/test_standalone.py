@@ -19,6 +19,7 @@ initializer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(initializer)
 
 
+# Verify the initialized installation with temporary, empty local storage.
 class BlankInstall(unittest.TestCase):
     def test_blank_and_repeat_safe(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,6 +88,7 @@ class BlankInstall(unittest.TestCase):
         self.assertEqual(actuals.LOAN_CODES, {})
 
 
+# Exercise the provider enablement policy without a network request.
 class ModulePolicy(unittest.TestCase):
     def test_php_python_policies_agree(self):
         cases = [
