@@ -5322,6 +5322,9 @@ main {
 .mortgage-terms-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
 .mortgage-terms-grid label { font-size:13px; }
 .mortgage-terms-grid input { display:block; margin-top:5px; }
+.mortgage-renewal-fields { margin:20px 0 0; padding:15px; border:1px solid var(--line); border-radius:8px; min-width:0; }
+.mortgage-renewal-fields legend { padding:0 6px; font-size:14px; color:var(--ink); }
+.mortgage-renewal-fields .basis { margin-top:8px; }
 
 /* Coverage notices sit quietly in the header; active errors stay prominent. */
 .header-history > summary {

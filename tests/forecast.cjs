@@ -113,3 +113,15 @@ assert.equal(lenderEvidence[1].estimated,false);
 assert.equal(lenderEvidence[2].cash,0);
 assert.equal(lenderEvidence[2].payment,1500);
 assert.equal(lenderEvidence[2].returned,false);
+
+// A provisional renewal spans its announced fixed-rate period, then reverts to the contractual follow-on.
+const renewalMonths = Array.from({length:28},(_,i)=>R.monthAdd('2027-01',i));
+const renewalSchedule = R.loanSchedule({frequency:'loan',anchor:'2027-01-01',loan:{
+  balance:120000,rate:4.5,term:240,payment:800,funding_extra:10,rate_until:'2027-03-31',follow_on_rate:7,
+  planned_renewal:{rate:5,starts_on:'2027-04-01',ends_on:'2029-02-28'},
+}},renewalMonths,'2026-12-23',{});
+assert.equal(renewalSchedule.schedule[2].rate,4.5);
+assert.equal(renewalSchedule.schedule[3].rate,5);
+assert.equal(renewalSchedule.schedule[25].rate,5);
+assert.equal(renewalSchedule.schedule[26].rate,7);
+assert.equal(Math.round((renewalSchedule.schedule[3].cash_payment-renewalSchedule.schedule[3].payment)*100),1000);

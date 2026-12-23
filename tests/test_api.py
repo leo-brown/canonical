@@ -213,8 +213,18 @@ class ModuleApi(unittest.TestCase):
         self.assertEqual(saved['balance'],190000)
         self.assertEqual(saved['follow_on_rate'],6.0)
         self.assertEqual(saved['account_number'],'12345678')
-
-
+        renewal_terms={**terms,'renewal_rate':5.2,'renewal_until':'2029-02-28'}
+        status,result=self.request('monzo-reconciliation',{'action':'mortgage_update','id':'example','revision':5,'terms':renewal_terms})
+        self.assertEqual(status,200,result)
+        saved=json.loads(state_file.read_text())['mortgages']['example']
+        self.assertEqual(saved['planned_renewal'],{'rate':5.2,'starts_on':'2027-04-01','ends_on':'2029-02-28'})
+        self.assertEqual(saved['rate'],4.5)
+        self.assertEqual(saved['follow_on_rate'],6.0)
+        status,result=self.request('monzo-reconciliation',{'action':'mortgage_update','id':'example','revision':6,'terms':{**renewal_terms,'renewal_until':'2027-03-31'}})
+        self.assertEqual(status,422,result)
+        status,result=self.request('monzo-reconciliation',{'action':'mortgage_update','id':'example','revision':6,'terms':{**terms,'renewal_rate':None,'renewal_until':''}})
+        self.assertEqual(status,200,result)
+        self.assertIsNone(json.loads(state_file.read_text())['mortgages']['example']['planned_renewal'])
 
     def test_create_subcategory_and_filter_parent_transactions(self):
         import hashlib

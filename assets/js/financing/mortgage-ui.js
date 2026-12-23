@@ -17,6 +17,12 @@
         form.elements.settled.parentElement.firstChild.textContent = contractual ? 'Instalments paid (£)' : 'Principal repaid (£)';
         form.querySelector('.muted').textContent = contractual ? 'Use the latest lender statement to reset the contractual balance and date. Interest is included in the instalment balance.' : 'Use the latest lender statement to reset the balance and date. The forecast estimates the remaining term and reducing-balance interest from your entered terms.';
         for (const field of form.elements) if (field.name) field.value = field.name === 'balance' ? terms.statement_balance : (terms[field.name] ?? '');
+        const canRenew = !contractual && !terms.open_ended;
+        const renewalFields = $('mortgage-renewal-fields');
+        renewalFields.hidden = !canRenew;
+        renewalFields.disabled = !canRenew;
+        form.elements.renewal_rate.value = terms.planned_renewal?.rate ?? '';
+        form.elements.renewal_until.value = terms.planned_renewal?.ends_on ?? '';
         form.elements.balance_as_of.max = getState().actuals.as_of;
         status.textContent = '';
         if (!dialog.open) dialog.showModal();
@@ -30,7 +36,7 @@
         status.textContent = 'Saving loan terms…';
         try {
           const terms = {};
-          for (const field of form.elements) if (field.name) terms[field.name] = field.type === 'number' ? (field.value === '' ? null : Number(field.value)) : field.value;
+          for (const field of form.elements) if (field.name && !field.matches(':disabled')) terms[field.name] = field.type === 'number' ? (field.value === '' ? null : Number(field.value)) : field.value;
           const result = await api('monzo-reconciliation', {action:'mortgage_update',id,revision:getState().actuals.reconciliation_revision,terms});
           status.textContent = 'Saved. Updating loan forecasts…';
           for (let attempt=0;attempt<25;attempt++) {

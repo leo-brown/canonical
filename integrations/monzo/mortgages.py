@@ -132,8 +132,17 @@ def mortgage_record(key, mortgage, rows, as_of):
         term = lender_term_at(mortgage, as_of) or term
     planned_payment = mortgage['payment'] if rate == starting_rate else amortising_payment(current, rate, term)
     funding_extra = mortgage['cash_payment'] - mortgage['payment']
+    # Renewal offers are forecasts; a statement or later confirmed terms still
+    # determine the historic and current balance/rate.
+    renewal = mortgage.get('planned_renewal')
+    if renewal and mortgage.get('rate_until'):
+        expected_start = (dt.date.fromisoformat(mortgage['rate_until']) + dt.timedelta(days=1)).isoformat()
+        if renewal.get('starts_on') != expected_start:
+            renewal = None
+    else:
+        renewal = None
     safe = {field: mortgage.get(field) for field in ('name','lender','property_value','principal','settled','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','estimated_payment','early_repayment_charge','payment_day','kind','open_ended','repayment_style','provisional','provisional_reason','lender_term','annual_statement','early_repayment_quote')}
-    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=(bool(after) or pending_applied) and not interest_only, remaining_term=None if open_ended else term, lender_history=[row for row in lender_history if row['date'] <= as_of], lender_payment_after_balance=pending if pending_applied else None)
+    safe.update(id=key, statement_balance=mortgage['balance'], account_last4=mortgage.get('account_number','')[-4:], sort_code=mortgage.get('sort_code',''), funding_account=funding_account, balance_estimated=(bool(after) or pending_applied) and not interest_only, remaining_term=None if open_ended else term, lender_history=[row for row in lender_history if row['date'] <= as_of], lender_payment_after_balance=pending if pending_applied else None, planned_renewal=renewal)
     quote = mortgage.get('early_repayment_quote') or {}
     if quote.get('ends_on') and quote['ends_on'] == mortgage.get('rate_until') and as_of >= quote['ends_on']:
         safe['early_repayment_charge'] = 0
@@ -145,6 +154,8 @@ def mortgage_record(key, mortgage, rows, as_of):
         terms.update(repayment_style='interest_only', open_ended=open_ended)
     if mortgage.get('rate_until') and mortgage.get('follow_on_rate') is not None and as_of <= mortgage['rate_until']:
         terms.update(rate_until=mortgage['rate_until'], follow_on_rate=mortgage['follow_on_rate'])
+    if renewal:
+        terms['planned_renewal'] = {key: renewal[key] for key in ('rate','starts_on','ends_on')}
     anchor = next_payment(as_of, mortgage['payment_day'])
     current_month = as_of[:7]
     current_rows = [row for row in rows if row['date'][:7] == current_month and row['date'] <= as_of]

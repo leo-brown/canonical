@@ -681,6 +681,12 @@ function cf_valid_rule_loan($loan): bool
     if (isset($loan['suspend_payments']) && !is_bool($loan['suspend_payments'])) {
         return false;
     }
+    if (isset($loan['planned_renewal'])) {
+        $renewal = $loan['planned_renewal'];
+        if (!is_array($renewal) || !cf_number($renewal['rate'] ?? null, 0, 100) ||
+            !cf_date($renewal['starts_on'] ?? null) || !cf_date($renewal['ends_on'] ?? null) ||
+            $renewal['ends_on'] < $renewal['starts_on']) return false;
+    }
 
     return true;
 }

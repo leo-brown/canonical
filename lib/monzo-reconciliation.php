@@ -279,6 +279,11 @@ function cf_reconciliation_save(array $input): array
             $id = $input['id'] ?? '';
             $terms = $input['terms'] ?? null;
             if (!is_string($id) || !isset($state['mortgages'][$id]) || !is_array($terms)) cf_json(['error' => 'Choose an existing mortgage.'], 422);
+            // Accept a separate optional renewal assumption without changing the lender's current terms.
+            $hasRenewal = array_key_exists('renewal_rate', $terms) || array_key_exists('renewal_until', $terms);
+            $renewalRate = $terms['renewal_rate'] ?? null;
+            $renewalUntil = $terms['renewal_until'] ?? '';
+            unset($terms['renewal_rate'], $terms['renewal_until']);
             $fields = ['balance','balance_as_of','rate','rate_until','follow_on_rate','payment','cash_payment','payment_day','property_value','principal','settled','early_repayment_charge'];
             if (array_diff(array_keys($terms), $fields) || array_diff($fields, array_keys($terms))) cf_json(['error' => 'Enter the mortgage terms.'], 422);
             foreach (['balance','payment','cash_payment','principal','settled'] as $field) if (!cf_number($terms[$field], 0, 1e9)) cf_json(['error' => 'Enter valid mortgage amounts.'], 422);
@@ -288,6 +293,20 @@ function cf_reconciliation_save(array $input): array
                 !cf_date($terms['balance_as_of']) || ($terms['rate_until'] !== '' && !cf_date($terms['rate_until'])) ||
                 !is_int($terms['payment_day']) || $terms['payment_day'] < 1 || $terms['payment_day'] > 31 ||
                 $terms['balance_as_of'] > (cf_read('actuals.json',[])['as_of'] ?? '')) cf_json(['error' => 'Check the mortgage dates, rates and payment day. The statement date must be within the imported bank history.'], 422);
+            if ($hasRenewal) {
+                if ($renewalRate === null && $renewalUntil === '') $terms['planned_renewal'] = null;
+                else {
+                    if (!cf_number($renewalRate, 0, 100) || !cf_date($renewalUntil) || !cf_date($terms['rate_until']) || $renewalUntil <= $terms['rate_until']) {
+                        cf_json(['error' => 'Enter the renewal rate and a new fixed-rate expiry after the current deal ends.'], 422);
+                    }
+                    $start = (new DateTimeImmutable($terms['rate_until']))->modify('+1 day')->format('Y-m-d');
+                    $existing = $state['mortgages'][$id]['planned_renewal'] ?? [];
+                    $sameOffer = isset($existing['rate']) && (float) $existing['rate'] === (float) $renewalRate &&
+                        ($existing['starts_on'] ?? '') === $start && ($existing['ends_on'] ?? '') === $renewalUntil;
+                    $terms['planned_renewal'] = array_merge($sameOffer ? $existing : [],
+                        ['rate' => $renewalRate, 'starts_on' => $start, 'ends_on' => $renewalUntil]);
+                }
+            }
             $state['mortgages'][$id] = array_merge($state['mortgages'][$id], $terms);
         } elseif ($action === 'add_category' || $action === 'add_salary') {
             $name = trim(is_string($input['name'] ?? null) ? $input['name'] : '');

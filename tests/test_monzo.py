@@ -87,6 +87,12 @@ class MonzoActuals(unittest.TestCase):
         self.assertEqual(suggestion['anchor'],'2025-04-01')
         self.assertEqual(suggestion['loan']['term'],120)
         self.assertEqual(suggestion['loan']['follow_on_rate'],5)
+        renewal = {'rate':4.5,'starts_on':'2025-04-01','ends_on':'2027-02-28'}
+        renewed, forecast = mortgage_record('example', {**terms,'planned_renewal':renewal},rows,'2025-03-23')
+        self.assertEqual(renewed['mortgage']['rate'],4)
+        self.assertEqual(renewed['balance'],loan['balance'])
+        self.assertEqual(forecast['loan']['planned_renewal'],renewal)
+        self.assertEqual(forecast['loan']['follow_on_rate'],5)
         self.assertEqual(len(loan['mortgage']['lender_history']),1)
         # A newly observed balance supersedes the reported payment adjustment.
         updated = {**terms,'balance':98800,'balance_as_of':'2025-03-24'}

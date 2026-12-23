@@ -173,8 +173,13 @@
         nextExtra++;
       }
       if (!balance) break;
-      if (loan.rate_until && Number.isFinite(loan.follow_on_rate) && date > loan.rate_until && activeRate !== loan.follow_on_rate) {
-        activeRate = loan.follow_on_rate;
+      // A planned fixed-rate switch applies for its specified period. The
+      // contractual follow-on rate supplies the assumption after the new deal expires.
+      const renewal = loan.planned_renewal;
+      const contractualRate = loan.rate_until && Number.isFinite(loan.follow_on_rate) && date > loan.rate_until ? loan.follow_on_rate : loan.rate;
+      const paymentRate = renewal && date >= renewal.starts_on && date <= renewal.ends_on ? renewal.rate : contractualRate;
+      if (activeRate !== paymentRate) {
+        activeRate = paymentRate;
         planned = cents(loanMath.payment(balance / 100, activeRate, Math.max(1, loan.term - i)));
       }
       if (phased && i === interestMonths && !(loan.payment > 0))
@@ -243,7 +248,7 @@
         ? {
             payment: payment.payment / 100,
             ...(fundingExtra ? { cash_payment: payment.cash_payment / 100 } : {}),
-            ...(loan.funding_extra !== undefined || loan.follow_on_rate !== undefined ? { rate: payment.rate } : {}),
+            ...(loan.funding_extra !== undefined || loan.follow_on_rate !== undefined || loan.planned_renewal ? { rate: payment.rate } : {}),
             interest: payment.interest / 100,
             principal: payment.principal / 100,
             balance: closing / 100,
