@@ -126,7 +126,7 @@ class BlankInstall(unittest.TestCase):
         ]
         feeds = {"RepeatingInvoices":[],"Invoices":invoices,"Payments":[
             {"Invoice":{"InvoiceID":"june"},"Status":"AUTHORISED","PaymentType":"ACCRECPAYMENT",
-             "Amount":120,"DateString":"2026-12-05"}
+             "Amount":120,"DateString":"2026-12-05","Account":{"AccountID":"main"}}
         ]}
         with closing(sqlite3.connect(":memory:")) as db, patch.object(
             actuals, "records", side_effect=lambda db, feed: iter(feeds[feed])
@@ -136,6 +136,9 @@ class BlankInstall(unittest.TestCase):
             pack = actuals.recurring_sales(db,"2026-12-23",True,(),{"customer":45},6)
         self.assertEqual(pack["external_billing"]["run_rate"],50)
         self.assertEqual(pack["external_billing"]["net_run_rate"],41.67)
+        self.assertEqual(pack["external_billing"]["customers"][0]["payment_bank_id"],"main")
+        self.assertEqual(pack["external_billing"]["customers"][0]["payment_day"],5)
+        self.assertEqual(pack["external_billing"]["customers"][0]["billing_day"],31)
         self.assertEqual(pack["external_billing"]["billing_periods"],["2026-06","2026-07","2026-08","2026-09","2026-10","2026-11"])
         self.assertEqual(pack["open_invoices"][0]["due"],"2027-01-14")
         self.assertEqual(pack["open_invoices"][0]["xero_due"],"2026-12-05")

@@ -356,9 +356,90 @@
     return { ...rule, overrides };
   }
 
+  // For externally billed customers, date the same monthly cash forecast using
+  // the observed receiving account and collection day, or configured invoice terms.
+  function externalBillingReceiptParts(snapshot, plan, map, future, months) {
+    const customers = snapshot.recurring_sales.external_billing.customers,
+      byCustomer = new Map(customers.map(c => [c.contact_id, c])),
+      invoices = snapshot.recurring_sales.open_invoices || [],
+      allOpen = snapshot.recurring_sales.all_open_invoices || invoices,
+      allocation = receiptAllocations(snapshot, plan),
+      current = snapshot.as_of.slice(0, 7),
+      receiptParts = new Map();
+    const timing = (customer, date) => {
+      const bank = customer?.payment_bank_id || snapshot.primary_bank_id || null;
+      const dd = bank && bank === snapshot.direct_debit_settlements?.bank_id;
+      return { date, payout_date: dd ? timingMath.businessDays(date, 2) : date, bank_id: bank,
+        ...(customer ? { customer: customer.customer } : {}) };
+    };
+    const inMonth = (date, month) => {
+      const onBusinessDay = timingMath.businessRoll(date);
+      return onBusinessDay.slice(0, 7) === month ? onBusinessDay : timingMath.businessDays(onBusinessDay, -1);
+    };
+    function expectedDate(customer, month) {
+      if (Number.isInteger(customer.payment_days)) {
+        const maxOffset = Math.ceil(customer.payment_days / 28) + 1;
+        for (let offset = 0; offset <= maxOffset; offset++) {
+          const invoiceMonth = monthAdd(month, -offset);
+          const invoiceDate = dayInMonth(invoiceMonth, customer.billing_day || 31);
+          const date = timingMath.businessRoll(addDays(invoiceDate, customer.payment_days));
+          if (date.slice(0, 7) === month) return date;
+        }
+      }
+      return inMonth(dayInMonth(month, customer.payment_day || 10), month);
+    }
+    function invoicePart(invoice, customer) {
+      const amount = Math.max(0, cents(invoice.amount) - (allocation.used.get(invoice.id) || 0)) / 100;
+      return { ...timing(customer, inMonth(invoice.due, invoice.due.slice(0, 7))), invoice_id: invoice.id, amount };
+    }
+    for (const node of map.values()) {
+      const kind = node.forecast_source === 'recurring_sales' ? node.sales_kind
+        : node.adjustment_for === 'sales:recurring' ? 'recurring'
+        : node.adjustment_for === 'sales:non_recurring' ? 'non_recurring' : null;
+      if (!['recurring', 'non_recurring'].includes(kind)) continue;
+      const dated = [];
+      for (let i = 0; i < months.length; i++) {
+        const month = months[i], target = future.get(node.id)?.[i] || 0;
+        if (!target) continue;
+        const start = month === current ? addDays(snapshot.as_of, 1) : month + '-01';
+        const fallbackDate = start.slice(0, 7) === month ? inMonth(start, month) : snapshot.as_of;
+        let fallback = timing(null, fallbackDate), source = [];
+        if (node.forecast_source === 'recurring_sales') {
+          if (month === current || kind === 'non_recurring') {
+            source = invoices.filter(inv => !inv.forecast_excluded && inv.due?.slice(0, 7) === month &&
+              (inv.recurring ? 'recurring' : 'non_recurring') === kind)
+              .map(inv => invoicePart(inv, byCustomer.get(inv.contact_id)));
+          } else {
+            for (const customer of customers) {
+              // A specifically dated invoice replaces the average receipt in this month.
+              const known = Number.isInteger(customer.payment_days) ? invoices.filter(inv =>
+                inv.contact_id === customer.contact_id && !inv.forecast_excluded && inv.due?.slice(0, 7) === month) : [];
+              if (known.length) source.push(...known.map(inv => invoicePart(inv, customer)));
+              else if (customer.amount > 0)
+                source.push({ ...timing(customer, expectedDate(customer, month)), amount: customer.amount });
+            }
+          }
+        } else {
+          const override = plan.rules?.[node.adjustment_for]?.overrides?.[month];
+          const invoice = allOpen.find(inv => inv.id === override?.invoice_id);
+          if (invoice) {
+            const date = invoice.due > snapshot.as_of && invoice.due.slice(0, 7) === month
+              ? inMonth(invoice.due, month) : fallbackDate;
+            fallback = timing(byCustomer.get(invoice.contact_id), date);
+          }
+        }
+        dated.push(...fitReceiptParts(source, target, fallback));
+      }
+      receiptParts.set(node.id, dated);
+    }
+    return receiptParts;
+  }
+
   // Ledger details describe the final forecast rows, including group adjustments.
   // These receipt parts never add cash to the forecast a second time.
   function buildReceiptParts(snapshot, plan, map, future, futureMonths, recurring) {
+    if (!plan.cash_timing && snapshot.recurring_sales?.external_billing?.customers.some(c => c.payment_bank_id))
+      return externalBillingReceiptParts(snapshot, plan, map, future, futureMonths);
     const receiptParts = new Map();
     if (plan.cash_timing && recurring.parts)
       for (const node of map.values()) {

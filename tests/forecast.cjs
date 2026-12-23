@@ -36,6 +36,24 @@ const delayedInvoice={as_of:'2026-12-23',nodes:[],recurring_sales:{
 }};
 const income=SalesReceipts.monthlyIncome(delayedInvoice,{rules:{}},['2026-12','2027-01','2027-02']);
 assert.deepEqual(income.recurring,[0,10000,12000]);
+const externalPaidByBank={...delayedInvoice,cash:1000,primary_bank_id:'main',
+  cash_accounts:[{id:'main',name:'Current',balance:1000,current:true},{id:'dd',name:'Collections',balance:0,current:true}],
+  direct_debit_settlements:{as_of:'2026-12-23',bank_id:'dd',balance:0,charges:[]},
+  nodes:[{id:'sales',label:'Revenue',kind:'group',parent:null},
+    {id:'sales:recurring',label:'Recurring income',kind:'group',parent:'sales'},
+    {id:'sales:recurring:cash',label:'Recurring receipts',kind:'line',parent:'sales:recurring',history:{},sales_kind:'recurring',forecast_source:'recurring_sales'}],
+  recurring_sales:{...delayedInvoice.recurring_sales,external_billing:{run_rate:220,customers:[
+    {contact_id:'c',customer:'Direct customer',amount:120,payment_days:45,billing_day:31,payment_bank_id:'main',payment_day:14},
+    {contact_id:'d',customer:'Direct debit customer',amount:100,payment_bank_id:'dd',payment_day:7}
+  ]}}
+};
+const externalPlan={horizon:12,rules:{},manuals:[],groups:[]};
+const externalForecast=R.forecast(externalPaidByBank,externalPlan);
+const externalLedger=L.forecast(externalPaidByBank,externalPlan,externalForecast,externalPaidByBank.cash_accounts);
+const januaryReceipts=externalLedger.filter(r=>r.date.startsWith('2027-01')&&r.amount>0&&!r.internal_transfer);
+assert.deepEqual(januaryReceipts.map(r=>[r.date,r.bank_id,r.amount]).sort(),[['2027-01-07','dd',100],['2027-01-14','main',100]]);
+assert.deepEqual(externalLedger.filter(r=>r.date.startsWith('2027-01')&&r.internal_transfer&&r.amount>0).map(r=>[r.date,r.bank_id,r.amount]),[['2027-01-11','main',100]]);
+
 
 
 console.log('PASS: generic income/expense forecast, dated ledger, immutable input and built-in financial regressions.');

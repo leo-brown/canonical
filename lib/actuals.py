@@ -568,6 +568,8 @@ def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), paymen
     overdue_count = 0
     overdue = 0
     last_paid = {}
+    recent_payment_accounts = defaultdict(list)
+    evidence_start = (dt.date.fromisoformat(as_of) - dt.timedelta(days=180)).isoformat()
     if all_invoices:
         for payment in records(db, "Payments"):
             invoice_id = (payment.get("Invoice") or {}).get("InvoiceID")
@@ -577,6 +579,9 @@ def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), paymen
                     and payment.get("PaymentType") == "ACCRECPAYMENT"
                     and cents(payment.get("Amount")) > 0):
                 last_paid[invoice_id] = max(last_paid.get(invoice_id, ""), paid)
+                bank_id = (payment.get("Account") or {}).get("AccountID")
+                if bank_id and paid >= evidence_start:
+                    recent_payment_accounts[invoice_id].append((paid, bank_id))
     external_customers = {}
     for r in records(db, "Invoices"):
         if (
@@ -596,10 +601,14 @@ def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), paymen
                 "months": defaultdict(int),
                 "net_months": defaultdict(int),
                 "last_payment": "",
+                "last_invoice": "",
+                "payments": [],
             })
             if invoice_date and invoice_date <= as_of:
                 customer["months"][invoice_date[:7]] += cents(r.get("Total"))
                 customer["net_months"][invoice_date[:7]] += cents(r.get("SubTotal", r.get("Total")))
+                customer["last_invoice"] = max(customer["last_invoice"], invoice_date)
+            customer["payments"].extend(recent_payment_accounts[r["InvoiceID"]])
             customer["last_payment"] = max(customer["last_payment"], last_paid.get(r["InvoiceID"], ""))
         if r.get("Status") != "AUTHORISED" or r.get("AmountDue", 0) <= 0:
             continue
@@ -649,6 +658,16 @@ def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), paymen
                 net_total = sum(customer["net_months"].get(m, 0) for m in periods)
                 amount = (Decimal(total) / average_months).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
                 net = (Decimal(net_total) / average_months).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                timing = {}
+                if customer["payments"]:
+                    _, bank_id = max(customer["payments"])
+                    days = sorted(int(date[8:10]) for date, bank in customer["payments"] if bank == bank_id)
+                    latest_invoice = dt.date.fromisoformat(customer["last_invoice"])
+                    timing = {
+                        "payment_bank_id": bank_id,
+                        "payment_day": days[len(days) // 2],
+                        "billing_day": 31 if latest_invoice.day == calendar.monthrange(latest_invoice.year, latest_invoice.month)[1] else latest_invoice.day,
+                    }
                 active.append({
                     "contact_id": contact_id,
                     "customer": customer["customer"],
@@ -656,6 +675,7 @@ def recurring_sales(db, as_of, all_invoices=False, cancelled_contacts=(), paymen
                     "net_amount": float(net / 100),
                     "latest_billed": latest / 100,
                     "last_payment": customer["last_payment"],
+                    **timing,
                     **({"payment_days": payment_days[contact_id]} if contact_id in payment_days else {}),
                 })
         external = {

@@ -219,8 +219,9 @@
               Timing.add(actuals.as_of, 1).slice(0, 7) === month
                 ? Timing.add(actuals.as_of, 1)
                 : actuals.as_of;
-          const bank =
-              (node.forecast_source === 'recurring_sales' || model.receiptParts?.has(node.id)) && dd
+          const bank = p.bank_id
+              ? accounts.find(a => a.current && a.id === p.bank_id) || main
+              : (node.forecast_source === 'recurring_sales' || model.receiptParts?.has(node.id)) && dd
                 ? dd
                 : main,
             id = 'forecast:' + node.id + ':' + month + ':' + j;
@@ -233,9 +234,11 @@
             description:
               (info
                 ? info.config.name + ' · '
-                : payee && !display.name.toLowerCase().startsWith(payee.toLowerCase())
-                  ? payee + ' · '
-                  : '') +
+                : p.customer
+                  ? p.customer + ' · '
+                  : payee && !display.name.toLowerCase().startsWith(payee.toLowerCase())
+                    ? payee + ' · '
+                    : '') +
               display.name +
               (p.extra ? ' · principal settlement' : ''),
             reference: '',
@@ -280,6 +283,7 @@
     if (dd)
       for (const [node, parts] of model.receiptParts || [])
         for (const [i, p] of parts.entries()) {
+          if (p.bank_id && p.bank_id !== dd.id) continue;
           const id = 'dd-payout:' + node + ':' + i,
             row = {
               date: p.payout_date,
@@ -378,6 +382,7 @@
           let balance = balances.get(dd.id);
           for (const parts of model.receiptParts?.values() || [])
             for (const p of parts) {
+              if (p.bank_id && p.bank_id !== dd.id) continue;
               if (p.date > actuals.as_of && p.date < first) balance += cents(p.amount);
               if (p.payout_date > actuals.as_of && p.payout_date < first) balance -= cents(p.amount);
             }

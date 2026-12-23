@@ -78,7 +78,7 @@
       if (external) {
         billing.innerHTML =
           `<summary>Current billing customers · ${money(external.run_rate)} / month</summary><p>${esc(external.basis)} Billing period ${esc(monthName(external.billing_periods?.[0] || external.billing_month))} – ${esc(monthName(external.billing_month))}. ${external.cancelled.length ? 'Cancelled accounts: ' + esc(external.cancelled.join(', ')) + '.' : ''}</p><div class="table-scroll recurring-scroll"><table><thead><tr><th scope="col">Customer</th><th scope="col">Average monthly billed amount</th><th scope="col">Last receipt</th><th scope="col">Payment timing</th></tr></thead><tbody>${external.customers.map((c) =>
-            `<tr><th scope="row">${esc(c.customer)}</th><td>${precise.format(c.amount)}</td><td>${dateName(c.last_payment)}</td><td>${Number.isInteger(c.payment_days) ? c.payment_days + ' days after invoice' : 'Xero invoice terms'}</td></tr>`
+            `<tr><th scope="row">${esc(c.customer)}</th><td>${precise.format(c.amount)}</td><td>${dateName(c.last_payment)}</td><td>${Number.isInteger(c.payment_days) ? c.payment_days + ' days after invoice' : Number.isInteger(c.payment_day) ? 'Usually day ' + c.payment_day : 'Xero invoice terms'}</td></tr>`
           ).join('') || '<tr><td colspan="4">No current paying customers for this billing period.</td></tr>'}</tbody></table></div>`;
       }
       const known = data?.open_invoices || [];
