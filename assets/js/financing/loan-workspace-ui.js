@@ -350,7 +350,7 @@
           precise.format(contractual ? data.total_payment : data.total_forecast_cash),
           contractual ? 'Includes contractual interest' : data.kind === 'sales_share' ? 'Includes payments still in transit' : 'Next ' + data.rows.length + ' months',
         ));
-        if (loan.mortgage && data.history.length) totals.push(loanMetric(loan.mortgage.funding_account ? 'Recorded funding transfers' : 'Recorded bank payments', precise.format(data.history.reduce((sum,row)=>sum+Math.max(0,-row.amount),0)), 'Available ' + paymentBank + ' history'));
+        if (loan.mortgage && data.history.length) totals.push(loanMetric(loan.mortgage.funding_account ? 'Recorded funding transfers' : 'Recorded bank payments', precise.format(-data.history.reduce((total, row) => total + row.amount, 0)), 'Available ' + paymentBank + ' history, net of returned payments'));
         const particulars = [['Repayment model', kind]];
         if (loan.reimbursement) particulars.push(
           ['Loan receivable from', loan.reimbursement.name],
