@@ -24,7 +24,8 @@
         const checked = preferences.selected(series.id);
         const toggleable = preferences.canToggle(series.id);
         const hint = [context, checked && !preferences.visible(series.id) ? 'Hidden on chart' : ''].filter(Boolean).join(' · ');
-        return `<label class="analysis-picker-row${checked ? ' is-selected' : ''}"><input type="checkbox" data-analysis-series="${series.id}"${checked ? ' checked' : ''}${toggleable ? '' : ' disabled'}>${swatch(series)}<span>${text(series)}${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`;
+        const smooth = checked && preferences.canSmooth(series.id) ? `<button type="button" class="analysis-picker-smooth" data-smooth-analysis-series="${series.id}" aria-pressed="${preferences.isSmoothed(series.id)}" aria-label="Smooth ${text(series)}" title="Three-month moving average">Smooth</button>` : '';
+        return `<div class="analysis-picker-row-wrap${checked ? ' is-selected' : ''}"><label class="analysis-picker-row${checked ? ' is-selected' : ''}"><input type="checkbox" data-analysis-series="${series.id}"${checked ? ' checked' : ''}${toggleable ? '' : ' disabled'}>${swatch(series)}<span>${text(series)}${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>${smooth}</div>`;
       }
       function section(label, items) {
         return items.length ? `<section class="analysis-picker-section"><h3>${esc(label)}</h3>${items.map(item => row(item)).join('')}</section>` : '';
@@ -81,7 +82,8 @@
         legend.innerHTML = selected.length ? selected.map(s => {
           if (!preferences.canToggle(s.id)) return `<span class="analysis-active-line">${swatch(s)}<span>${text(s)}</span></span>`;
           const visible = preferences.visible(s.id);
-          return `<span class="analysis-active-line${visible ? '' : ' is-muted'}"><button type="button" class="analysis-line-toggle" data-analysis-series="${s.id}" aria-pressed="${visible}" aria-label="${text(s)}" title="${visible ? 'Hide' : 'Show'} ${text(s)}">${swatch(s)}<span class="analysis-line-label">${text(s)}</span></button><button type="button" class="analysis-line-remove" data-remove-analysis-series="${s.id}" aria-label="Remove ${text(s)}" title="Remove ${text(s)}">×</button></span>`;
+          const smooth = preferences.isSmoothed(s.id) ? '<span class="analysis-line-average" title="Three-month moving average">3m</span>' : '';
+          return `<span class="analysis-active-line${visible ? '' : ' is-muted'}"><button type="button" class="analysis-line-toggle" data-analysis-series="${s.id}" aria-pressed="${visible}" aria-label="${text(s)}${smooth ? ' (three-month average)' : ''}" title="${visible ? 'Hide' : 'Show'} ${text(s)}">${swatch(s)}<span class="analysis-line-label">${text(s)}</span>${smooth}</button><button type="button" class="analysis-line-remove" data-remove-analysis-series="${s.id}" aria-label="Remove ${text(s)}" title="Remove ${text(s)}">×</button></span>`;
         }).join('')
           : '<span class="analysis-legend-empty">Select chart lines to compare.</span>';
         colourSwatches(legend);
@@ -113,6 +115,14 @@
         renderOptions();
       });
       options.addEventListener('click', event => {
+        const smooth = event.target.closest('[data-smooth-analysis-series]');
+        if (smooth) {
+          const id = smooth.dataset.smoothAnalysisSeries;
+          preferences.toggleSmoothing(id);
+          onChange();
+          options.querySelector(`[data-smooth-analysis-series="${id}"]`)?.focus({preventScroll:true});
+          return;
+        }
         const button = event.target.closest('[data-expand-series]');
         if (!button) return;
         const id = button.dataset.expandSeries;

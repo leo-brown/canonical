@@ -9,10 +9,6 @@
       try { storage = root.sessionStorage; } catch {}
       const preferences = root.CanonicalAnalysisSeries.visibility(storage);
       const smoothingButton = $('analysis-smoothing');
-      const smoothingKey = 'canonical.analysis.smoothing.v1';
-      let smoothing = false;
-      try { smoothing = storage?.getItem(smoothingKey) === 'true'; } catch {}
-      smoothingButton.setAttribute('aria-pressed', String(smoothing));
       const linePicker = root.CanonicalAnalysisLinePicker.create({ $, esc, preferences, onChange: () => { lastDraw = null; renderAnalysis(); } });
       let seriesCache = null;
       let analysisPlot = null,
@@ -151,7 +147,6 @@
           lastDraw?.model === model &&
           lastDraw.width === width &&
           lastDraw.events === events &&
-          lastDraw.smoothing === smoothing &&
           lastDraw.evidence === loanEvidence
         )
           return;
@@ -160,13 +155,17 @@
         if (changed) {
           const chart = root.CanonicalAnalysisSeries.build(actuals, model, debt);
           seriesCache = { model, actuals, debt, chart };
-          preferences.initialise({ personal: chart.personal, hasReserves: chart.cash.hasReserves });
+          preferences.initialise({ personal: chart.personal, hasReserves: chart.cash.hasReserves, lineIds: chart.all.map(line => line.id) });
           renderSummary(chart);
         }
         const chart = seriesCache.chart;
         linePicker.render(chart);
+        const smoothing = preferences.smoothingState(chart.all.map(line => line.id));
+        smoothingButton.setAttribute('aria-pressed', smoothing.pressed);
+        smoothingButton.textContent = smoothing.pressed === 'true' ? 'Clear smoothing' : 'Smooth all';
+        smoothingButton.disabled = !smoothing.eligible.length;
         const selectedSeries = chart.all.filter(s => preferences.visible(s.id));
-        const visibleSeries = smoothing ? root.CanonicalAnalysisSeries.smoothFlows(selectedSeries, chart.balanceLineIds) : selectedSeries;
+        const visibleSeries = root.CanonicalAnalysisSeries.smoothFlows(selectedSeries, chart.balanceLineIds, preferences.isSmoothed);
         const plot = CanonicalAnalysis.chart(model.months, visibleSeries, width);
         analysisPlot = plot;
         const stride = Math.max(1, Math.ceil(model.months.length / (width < 500 ? 3 : 7)));
@@ -236,7 +235,7 @@
             showAnalysisMonth(i);
           }
         };
-        lastDraw = { model, width, events, smoothing, evidence: loanEvidence };
+        lastDraw = { model, width, events, evidence: loanEvidence };
       }
 
       /** Keep the coverage basis next to the chart, including balances that cannot yet be amortised. */
@@ -436,9 +435,9 @@
 
       $('analysis-financing-events')?.addEventListener('change', renderAnalysis);
       smoothingButton.addEventListener('click', () => {
-        smoothing = !smoothing;
-        smoothingButton.setAttribute('aria-pressed', String(smoothing));
-        try { storage?.setItem(smoothingKey, String(smoothing)); } catch {}
+        if (!seriesCache) return;
+        preferences.toggleAllSmoothing(seriesCache.chart.all.map(line => line.id));
+        lastDraw = null;
         renderAnalysis();
       });
       CanonicalViewRendering.observeWidth($('analysis-chart'), () => {

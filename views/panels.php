@@ -12,7 +12,7 @@ if (!defined('CASHFLOW_ROOT')) {
       <h3>Cashflow chart</h3>
       <div class="analysis-chart-actions">
         <button id="analysis-spending-focus" type="button" hidden>Focus on spending</button>
-        <button id="analysis-smoothing" type="button" aria-pressed="false" title="Smooth monthly flows with a three-month moving average. Balance lines retain their exact values.">Smooth 3 months</button>
+        <button id="analysis-smoothing" type="button" aria-pressed="false" title="Toggle the three-month moving average for all selected monthly flows. Set individual lines in Chart lines.">Smooth all</button>
         <label class="model-switch analysis-financing-events-toggle" title="Show funding, repayments and agreement end dates"><input id="analysis-financing-events" type="checkbox" role="switch" aria-controls="analysis-chart analysis-events analysis-event-details">Financing events</label>
         <button id="analysis-lines-open" type="button" class="button button-dark" aria-haspopup="dialog" aria-controls="analysis-lines-dialog" aria-expanded="false">Chart lines <span id="analysis-lines-count" class="analysis-lines-count"></span></button>
       </div>

@@ -15,6 +15,7 @@
   const overviewIds = new Set(['revenue', 'expenditure', 'payments', ...balanceIds]);
   const spendingId = id => typeof id === 'string' && id.startsWith('spend-');
   const accountId = id => typeof id === 'string' && id.startsWith('bank-');
+  const canSmooth = id => ['revenue', 'expenditure', 'payments'].includes(id) || spendingId(id);
   const canToggle = id => overviewIds.has(id) || spendingId(id) || accountId(id) || (typeof id === 'string' && id.startsWith('loan-model-'));
   const categoryPrefix = 'spend-category-';
   const categoryId = key => categoryPrefix + key.replace(/[^A-Za-z0-9_-]/g, character => '_' + character.codePointAt(0).toString(16) + '_');
@@ -79,10 +80,10 @@
   }
 
   // A trailing average reveals spending trends without bridging missing history or altering balances.
-  function smoothFlows(series, balanceLineIds) {
+  function smoothFlows(series, balanceLineIds, isSmoothed = () => true) {
     const balances = new Set(balanceLineIds);
     return series.map(line => {
-      if (balances.has(line.id)) return line;
+      if (balances.has(line.id) || !isSmoothed(line.id)) return line;
       const samples = [];
       const values = line.values.map(value => {
         if (!Number.isFinite(value)) {
@@ -102,6 +103,7 @@
     const hiddenKey = 'canonical.analysis.hidden-series.v2';
     const spendingKey = 'canonical.analysis.visible-spending.v2';
     const mutedKey = 'canonical.analysis.muted-series.v1';
+    const smoothedKey = 'canonical.analysis.smoothed-series.v1';
     const focusKey = 'canonical.analysis.balance-focus.v1';
     const read = key => {
       try {
@@ -112,6 +114,10 @@
     const savedHidden = read(hiddenKey);
     const savedSpending = read(spendingKey);
     const savedMuted = read(mutedKey);
+    const savedSmoothed = read(smoothedKey);
+    const smoothed = new Set((savedSmoothed || []).filter(canSmooth));
+    let migrateSmoothing = false;
+    try { migrateSmoothing = savedSmoothed === null && storage?.getItem('canonical.analysis.smoothing.v1') === 'true'; } catch {}
     const previousSpending = savedSpending === null ? read('canonical.analysis.visible-spending.v1') : null;
     const unselected = new Set((savedHidden || ['cash-total', 'cash-reserve', ...(read('canonical.analysis.hidden-series.v1') || [])])
       .filter(id => canToggle(id) && !spendingId(id)));
@@ -128,11 +134,12 @@
         storage?.setItem(hiddenKey, JSON.stringify([...unselected]));
         if (spending) storage?.setItem(spendingKey, JSON.stringify([...spending]));
         storage?.setItem(mutedKey, JSON.stringify([...muted]));
+        storage?.setItem(smoothedKey, JSON.stringify([...smoothed]));
         if (balanceRestore) storage?.setItem(focusKey, JSON.stringify(balanceRestore));
         else storage?.removeItem(focusKey);
       } catch {}
     }
-    function initialise({ personal, hasReserves }) {
+    function initialise({ personal, hasReserves, lineIds = [] }) {
       let changed = false;
       if (!initialised) {
         if (hasReserves) unselected.delete('cash');
@@ -153,8 +160,13 @@
         }
         changed = true;
       }
+      if (migrateSmoothing) {
+        for (const id of lineIds) if (selected(id) && canSmooth(id)) smoothed.add(id);
+        changed = true;
+      }
       if (changed || migratedSpending) save();
       migrateFocus = false;
+      migrateSmoothing = false;
       migratedSpending = false;
     }
     function selected(id) {
@@ -172,12 +184,35 @@
       } else if (unselected.has(id)) unselected.delete(id);
       else unselected.add(id);
       muted.delete(id);
+      smoothed.delete(id);
       save();
     }
     function toggleVisibility(id) {
       if (!canToggle(id) || !selected(id)) return;
       if (muted.has(id)) muted.delete(id);
       else muted.add(id);
+      save();
+    }
+    function isSmoothed(id) {
+      return smoothed.has(id);
+    }
+    function toggleSmoothing(id) {
+      if (!canSmooth(id) || !selected(id)) return;
+      if (smoothed.has(id)) smoothed.delete(id);
+      else smoothed.add(id);
+      save();
+    }
+    function smoothingState(ids) {
+      const eligible = ids.filter(id => selected(id) && canSmooth(id));
+      const count = eligible.filter(isSmoothed).length;
+      return { eligible, pressed: !count ? 'false' : count === eligible.length ? 'true' : 'mixed' };
+    }
+    function toggleAllSmoothing(ids) {
+      const { eligible, pressed } = smoothingState(ids);
+      for (const id of eligible) {
+        if (pressed === 'true') smoothed.delete(id);
+        else smoothed.add(id);
+      }
       save();
     }
     function focused(ids) {
@@ -202,7 +237,7 @@
       }
       save();
     }
-    return { initialise, selected, visible, toggleSelection, toggleVisibility, focused, toggleFocus, canToggle };
+    return { initialise, selected, visible, toggleSelection, toggleVisibility, focused, toggleFocus, canToggle, canSmooth, isSmoothed, toggleSmoothing, smoothingState, toggleAllSmoothing };
   }
   return { build, visibility, categoryId, smoothFlows };
 });
