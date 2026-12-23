@@ -1,9 +1,9 @@
 /** Aggregate household spending from the reconciled ledger and model, with a shared category structure for Analysis and Spending. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.CanonicalHouseholdSpending = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
   const sections = [
     { id: 'daily', label: 'Everyday spending', chartLabel: 'Everyday' },
