@@ -483,8 +483,18 @@ function renderDataStatus() {
     (w) =>
       !(w.startsWith('Imported cash movements differ') && Math.abs(actuals.control_difference || 0) < 50),
   );
-  $('data-warning').hidden = !warnings.length;
-  $('data-warning').textContent = warnings.join(' ');
+  // Coverage limitations remain available without occupying the forecast workspace.
+  // Other import warnings retain their existing prominent presentation.
+  const history = actuals.provider === 'monzo'
+    ? warnings.filter(w => /history starts|combined history (?:starts|begins)|reconnect monzo to request older history/i.test(w))
+    : [];
+  const notice = $('history-notice');
+  notice.hidden = history.length === 0;
+  if (!history.length) notice.open = false;
+  $('history-notice-details').textContent = history.join(' ');
+  const prominent = warnings.filter(w => !history.includes(w));
+  $('data-warning').hidden = prominent.length === 0;
+  $('data-warning').textContent = prominent.join(' ');
   $('data-date').textContent =
     `${actuals.provider === 'monzo' ? 'Monzo balance' : 'Bank Summary'} dated ${dateName(actuals.as_of)} · Last import ${dateTimeName(actuals.import_completed_at || actuals.data_updated_at)}. ${actuals.nodes.filter((n) => n.kind === 'line').length.toLocaleString()} cash items.`;
 }

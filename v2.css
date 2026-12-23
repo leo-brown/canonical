@@ -5221,3 +5221,41 @@ main {
 .mortgage-terms-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
 .mortgage-terms-grid label { font-size:13px; }
 .mortgage-terms-grid input { display:block; margin-top:5px; }
+
+/* Coverage notices sit quietly in the header; active errors stay prominent. */
+.header-history > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .35rem .5rem;
+  border: 1px solid #ffffff40;
+  border-radius: .4rem;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.history-notice-dot {
+  width: .375rem;
+  height: .375rem;
+  border-radius: 50%;
+  background: var(--lime, #dfff80);
+}
+.header-history .header-data-panel {
+  top: calc(100% + .5rem);
+  width: min(24rem, calc(100vw - 2rem));
+}
+.header-history .header-data-panel > strong {
+  display: block;
+  margin-bottom: .5rem;
+  font-size: .85rem;
+}
+@media (max-width: 700px) {
+  .header-history .header-data-panel {
+    position: fixed;
+    top: 6rem;
+    left: 1rem;
+    right: 1rem;
+    width: auto;
+    max-height: 65vh;
+    overflow: auto;
+  }
+}
