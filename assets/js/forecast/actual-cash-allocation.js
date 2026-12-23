@@ -1,4 +1,4 @@
-/** Allocate recorded cash to documented loan agreements and preserve unmatched source amounts. */
+/** Allocate recorded cash to documented agreements or explicitly confirmed budget payments. */
 (function (root, factory) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
@@ -137,14 +137,24 @@
     }
   }
 
-  // Use documented source mappings to allocate historical repayments to eligible manual loan rows.
+  // Prefix mappings identify documented agreements by amount. An exact target
+  // additionally needs explicit transaction IDs: early budget payments must
+  // never be inferred from a director's unrelated DLA movements.
   function agreementHistory(map, plan, asOf, { ancestors, ruleFor, scheduled }, mappings = []) {
     for (const mapping of mappings) {
+      const exact = typeof mapping.target_id === 'string';
+      if (exact && (!Array.isArray(mapping.event_ids) || !mapping.event_ids.length)) continue;
       const source = map.get(mapping.source_id);
       if (!source || (mapping.loan_family && source.loan_family !== mapping.loan_family) || !ancestors(source, map).some((node) => node.id === 'financing'))
         continue;
       const targets = (plan.manuals || [])
-        .filter((node) => node.id.startsWith(mapping.target_prefix) && /^\d+$/.test(node.id.slice(mapping.target_prefix.length)))
+        .filter((node) =>
+          exact
+            ? node.id === mapping.target_id
+            : typeof mapping.target_prefix === 'string' &&
+              node.id.startsWith(mapping.target_prefix) &&
+              /^\d+$/.test(node.id.slice(mapping.target_prefix.length)),
+        )
         .map((node) => map.get(node.id))
         .filter((node) => node && ancestors(node, map).some((parent) => parent.id === 'financing'));
       if (!targets.length) continue;
@@ -156,11 +166,17 @@
       let changed = false;
       for (const event of source.cash_events || []) {
         const month = event.date?.slice(0, 7);
-        if (!isAllocatable(event, asOf, counts, evidence, source.history)) {
+        if (
+          !isAllocatable(event, asOf, counts, evidence, source.history) ||
+          (exact && !mapping.event_ids.includes(event.source_id))
+        ) {
           copy.cash_events.push(event);
           continue;
         }
         const matches = targets.filter((target) => {
+          // Confirmed cash stays allocated even if the budget is later edited;
+          // the normal month-total override deducts it from remaining cash.
+          if (exact) return true;
           const rule = ruleFor(target, map, plan, asOf);
           if (rule.frequency !== 'monthly' || (rule.sign || -1) > 0 || rule.growth || rule.increment)
             return false;
