@@ -23,6 +23,16 @@ assert.equal(completeHistory.projectedClosing,1000);
 assert.deepEqual(completeHistory.rows.map(row=>row.id),['payment']);
 assert.equal(JSON.stringify({source,plan}),before);
 for(const test of Checks.regressions())test.run();
+const review = require('../assets/js/business/cost-review.js').summary;
+const mixedReview = review([
+  { amount: 120, target: 0, interval_months: 12 },
+  { kind: 'income', amount: 800, target: 950, interval_months: 3 },
+]);
+assert.equal(mixedReview.savingMonthly, 10);
+assert.equal(mixedReview.incomeMonthly, 50);
+assert.equal(mixedReview.totalAnnual, 720);
+assert.throws(() => review([{ amount: 10, target: 11, interval_months: 1 }]));
+assert.throws(() => review([{ kind: 'income', amount: 11, target: 10, interval_months: 1 }]));
 const configuredBanks = [{id:'dd',name:'Collections',current:true},{id:'main',name:'Current',current:true}];
 const configuredSnapshot = {direct_debit_settlements:{bank_id:'dd'}};
 assert.equal(L.directDebitAccount(configuredSnapshot, configuredBanks).id,'dd');

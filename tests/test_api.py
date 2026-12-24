@@ -61,6 +61,20 @@ class ModuleApi(unittest.TestCase):
         with response:
             return response.status,json.load(response)
 
+    def test_cost_review_income_and_legacy_costs(self):
+        _, plan = self.request('rules')
+        cost = {'id': 'cost:one', 'name': 'Service', 'amount': 120, 'target': 0,
+                'interval_months': 12, 'note': ''}
+        income = {**cost, 'id': 'income:one', 'kind': 'income', 'target': 240}
+        plan['cost_review'] = [cost, income]
+        status, saved = self.request('rules', plan)
+        self.assertEqual(status, 200)
+        self.assertEqual(saved['cost_review'], [cost, income])
+        saved['cost_review'][1]['target'] = 100
+        self.assertEqual(self.request('rules', saved)[0], 422)
+        saved['cost_review'][1]['kind'] = 'unknown'
+        self.assertEqual(self.request('rules', saved)[0], 422)
+
     def test_blank_category_rules_can_be_saved(self):
         status, plan = self.request('rules')
         self.assertEqual(status, 200)

@@ -258,23 +258,21 @@ if (!defined('CASHFLOW_ROOT')) {
     ><div
       ><h2>Cost review.</h2
       ><p class="muted"
-        >A shortlist for tightening the budget. Explore targets here; the cashflow forecast stays
-        unchanged.</p
+        >Compare cost savings and income increases before applying them to your cashflow forecast.</p
       ></div
     ><button type="button" id="add-cost-review">Add candidate</button></div
   ><div id="cost-review-summary" class="cost-review-summary" aria-live="polite"></div
   ><p class="cost-review-basis"
-    >Working estimates. A zero target shows the full cost that could be avoided, rather than an agreed
-    saving.</p
+    >A zero cost target estimates the saving from removing the entire expense.</p
   ><div class="table-scroll cost-review-scroll"
     ><table class="cost-review-table"
       ><thead
         ><tr
-          ><th>Candidate / next step</th><th>Current / month</th><th>Target / month</th><th>Saving / month</th
-          ><th>Saving / year</th><th></th></tr></thead
+          ><th>Candidate / next step</th><th>Current / month</th><th>Target / month</th><th>Gain / month</th
+          ><th>Gain / year</th><th></th></tr></thead
       ><tbody id="cost-review-rows"></tbody></table
     ><p id="cost-review-empty" class="cost-review-basis" hidden
-      >Add a supplier or cost to start your review.</p
+      >Add a cost or income opportunity to start your review.</p
     ></div
   ></section
 >

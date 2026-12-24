@@ -11,11 +11,15 @@ if (!defined('CASHFLOW_ROOT')) {
       ><button type="button" class="close" id="close-cost-review" aria-label="Close cost review"
         >×</button
       ></div
-    ><p class="basis">These targets only update the shortlist. They do not apply savings to the forecast.</p
+    ><p class="basis">Use this shortlist to compare savings and extra income before changing the forecast.</p
     ><div class="cost-review-fields"
+      ><label class="cost-review-wide">Opportunity<select name="kind">
+          <option value="cost">Cost saving</option>
+          <option value="income">Income increase</option>
+        </select></label
       ><label class="cost-review-wide">Candidate<input name="name" maxlength="140" required /></label
       ><label
-        >Current cost (£)<input
+        >Current amount (£)<input
           name="amount"
           type="number"
           min="0"
@@ -29,14 +33,14 @@ if (!defined('CASHFLOW_ROOT')) {
           ><option value="12">Annually</option></select
         ></label
       ><label class="cost-review-wide"
-        >Target cost (£)<input
+        >Target amount (£)<input
           name="target"
           type="number"
           min="0"
           max="1000000000"
           step="0.01"
           required
-        /><small>For the same billing period. Zero previews removing the whole cost.</small></label
+        /><small>Use the same billing period. Lower a cost or raise income to see the difference.</small></label
       ><label class="cost-review-wide"
         >Next step / notes<textarea name="note" rows="3" maxlength="2000"></textarea></label></div
     ><p id="cost-review-error" class="error" role="alert" hidden></p

@@ -48,7 +48,8 @@ function cf_valid_cost_review($rows): bool
     foreach ($rows as $row) {
         if (
             !is_array($row) ||
-            array_diff(array_keys($row), $fields) ||
+            array_diff(array_keys($row), [...$fields, 'kind']) ||
+            (array_key_exists('kind', $row) && !in_array($row['kind'], ['cost', 'income'], true)) ||
             array_diff($fields, array_keys($row)) ||
             !cf_id($row['id']) ||
             isset($seenIds[$row['id']]) ||
@@ -56,7 +57,10 @@ function cf_valid_cost_review($rows): bool
             trim($row['name']) === '' ||
             strlen($row['name']) > 140 ||
             !cf_number($row['amount'], 0, 1e9) ||
-            !cf_number($row['target'], 0, $row['amount']) ||
+            !cf_number($row['target'], 0, 1e9) ||
+            (($row['kind'] ?? 'cost') === 'income'
+                ? $row['target'] < $row['amount']
+                : $row['target'] > $row['amount']) ||
             !in_array($row['interval_months'], [1, 3, 12], true) ||
             !is_string($row['note']) ||
             strlen($row['note']) > 2000

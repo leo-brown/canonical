@@ -1306,7 +1306,7 @@ const costReviewView = CanonicalCostReview.create({
   getState: () => ({ plan }),
   $,
   esc,
-  money,
+  money: amount => precise.format(amount),
   changed,
 });
 const checksView =
