@@ -142,7 +142,7 @@
           id,
           parent,
           kind: 'line',
-          label: bill.supplier + ' · ' + bill.number,
+          label: bill.supplier + ' · ' + bill.number + (bill.confirmed_draft ? ' · confirmed draft' : ''),
           known_bill: true,
           bill_id: bill.id,
           source_invoice_id: bill.id,
@@ -161,7 +161,7 @@
           frequency: 'bill',
           base: 0,
           sign: -1,
-          ...(result.final_bill || bill.planned
+          ...(result.final_bill || bill.planned || result.note || result.date_source === 'canonical'
             ? {
                 note: [
                   result.note,

@@ -311,6 +311,7 @@ def supplier_bills(db, as_of):
     from runtime import config
     settings = config().get("xero", {})
     rollups = settings.get("cost_supplier_rollups", {})
+    confirmed_drafts = set(settings.get("confirmed_draft_bill_ids", []))
     accounts = {str(a.get("Code", "")): a for a in records(db, "Accounts")}
     contacts = {c.get("ContactID"): c for c in records(db, "Contacts")}
     bills = []
@@ -339,7 +340,8 @@ def supplier_bills(db, as_of):
         return parts
 
     for row in records(db, "Invoices"):
-        if row.get("Type") != "ACCPAY" or row.get("Status") not in ["AUTHORISED", "PAID"]:
+        confirmed_draft = row.get("Status") == "DRAFT" and row.get("InvoiceID") in confirmed_drafts
+        if row.get("Type") != "ACCPAY" or (row.get("Status") not in ["AUTHORISED", "PAID"] and not confirmed_draft):
             continue
         id = row.get("InvoiceID")
         amount = cents(row.get("AmountDue"))
@@ -414,6 +416,7 @@ def supplier_bills(db, as_of):
                 "due": due,
                 "planned": planned,
                 "status": row["Status"],
+                "confirmed_draft": confirmed_draft,
                 "total": total / 100,
                 "amount": max(0, amount) / 100,
                 "paid": float(row.get("AmountPaid") or 0),
@@ -445,7 +448,7 @@ def supplier_bills(db, as_of):
         "supplier_terms": terms,
         "unsupported_currency_count": ignored,
         "outstanding": sum(cents(b["amount"]) for b in bills) / 100,
-        "basis": "Approved cached Xero supplier bills, outstanding balances after payments and allocated credits. Paid current-period documents can replace charges already paid; no upstream requests.",
+        "basis": "Cached Xero supplier bills, plus individually confirmed drafts, after payments and allocated credits. Confirmed drafts remain forecast assumptions, not approved Xero liabilities. Paid current-period documents can replace charges already paid; no upstream requests.",
     }
 
 
