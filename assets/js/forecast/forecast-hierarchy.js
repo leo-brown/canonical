@@ -101,6 +101,7 @@
       growth: 0,
       growth_period: 'annual',
       ...node.suggestion,
+      ...node.forecast_baseline,
     };
     let inherited = null;
     for (const parent of ancestors(node, map)) {
@@ -136,6 +137,8 @@
     if (node.mortgage_id) for (const field of ['frequency','base','sign','anchor','loan']) rule[field] = node.suggestion[field];
     rule.inherited = inherited;
     rule.confirmed = Object.prototype.hasOwnProperty.call(plan.rules || {}, node.id);
+    rule.suggestion_changed = !!node.forecast_baseline && !rule.confirmed &&
+      ['frequency', 'base', 'sign'].some((key) => node.forecast_baseline[key] !== node.suggestion?.[key]);
     return rule;
   }
 

@@ -231,6 +231,31 @@ def infer(history, dates, as_of):
     }
 
 
+def retain_forecast_baselines(snapshot, previous):
+    """Keep imported expense patterns advisory after their first forecast.
+
+    A newly completed month can change both cadence and median without any new
+    cash. Keep that inference for review, while existing forecast assumptions
+    remain stable. Bank facts, sales, tax and lender balances stay live.
+    """
+    old = {node["id"]: node for node in previous.get("nodes", [])}
+    nodes = {node["id"]: node for node in snapshot.get("nodes", [])}
+    result = []
+    for node in snapshot.get("nodes", []):
+        parent, seen = node, set()
+        while parent.get("parent") in nodes and parent["id"] not in seen:
+            seen.add(parent["id"])
+            parent = nodes[parent["parent"]]
+        if (node.get("kind") == "line" and node.get("suggestion")
+                and not node.get("loan_family")
+                and parent["id"] in {"cogs", "operating", "capex"}):
+            prior = old.get(node["id"], {})
+            baseline = prior.get("forecast_baseline") or prior.get("suggestion") or node["suggestion"]
+            node = {**node, "forecast_baseline": dict(baseline)}
+        result.append(node)
+    return {**snapshot, "nodes": result}
+
+
 def direct_debit_settlements(db, as_of, cash_accounts):
     """Recent recorded holding-account cash; payout timing is projected separately."""
     from runtime import config
@@ -1651,6 +1676,8 @@ def main():
     p.add_argument("--output", required=True)
     a = p.parse_args()
     data = build(a.database)
+    previous = json.loads(Path(a.output).read_text()) if Path(a.output).exists() else {}
+    data = retain_forecast_baselines(data, previous)
     atomic_json(a.output, data)
     print(
         f"Published cash-basis snapshot as at {data['as_of']}; {sum(n['kind']=='line' for n in data['nodes'])} cash lines."

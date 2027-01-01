@@ -526,6 +526,8 @@ function renderReview() {
   );
   rows.sort(
     (a, b) =>
+      Number(!!model.resolved.get(b.id)?.suggestion_changed) -
+        Number(!!model.resolved.get(a.id)?.suggestion_changed) ||
       Number(!!plan.rules[a.id]) - Number(!!plan.rules[b.id]) ||
       Math.abs(b.history?.[actuals.latest_full_month] || 0) -
         Math.abs(a.history?.[actuals.latest_full_month] || 0),
@@ -536,7 +538,7 @@ function renderReview() {
       .map((n) => {
         const r = model.resolved.get(n.id),
           display = R.presentation(n, plan);
-        return `<article class="review-item"><div><h3>${esc(display.name)}</h3>${display.subtitle ? `<p class="muted">${esc(display.subtitle)}</p>` : ''}<p class="muted">${esc(pathOf(n))}</p><p>${r.end ? `<b>Ends ${dateName(r.end)}</b> · ` : ''}${(r.reductions || []).map((c) => `<b>Reduces ${money(c.amount)} from ${dateName(c.start)}</b> · `).join('')}${n.transactions ? `${n.transactions} recorded movements · ` : ''}${esc(r.confidence || 'Manual forecast item')}${r.trend_monthly !== null && r.trend_monthly !== undefined ? ` · Recent monthly trend ${r.trend_monthly > 0 ? '+' : ''}${r.trend_monthly}%` : ''}</p></div><div class="review-item-action"><strong>${money(r.base)} <small>per occurrence</small></strong><button data-rule="${esc(n.id)}">${plan.rules[n.id] ? 'Edit rule' : 'Review rule'}</button></div></article>`;
+        return `<article class="review-item"><div><h3>${esc(display.name)}</h3>${display.subtitle ? `<p class="muted">${esc(display.subtitle)}</p>` : ''}<p class="muted">${esc(pathOf(n))}</p><p>${r.end ? `<b>Ends ${dateName(r.end)}</b> · ` : ''}${(r.reductions || []).map((c) => `<b>Reduces ${money(c.amount)} from ${dateName(c.start)}</b> · `).join('')}${n.transactions ? `${n.transactions} recorded movements · ` : ''}${esc(r.confidence || 'Manual forecast item')}${r.trend_monthly !== null && r.trend_monthly !== undefined ? ` · Recent monthly trend ${r.trend_monthly > 0 ? '+' : ''}${r.trend_monthly}%` : ''}</p></div><div class="review-item-action"><strong>${money(r.base)} <small>per occurrence</small></strong><button data-rule="${esc(n.id)}">${r.suggestion_changed ? 'Review updated pattern' : plan.rules[n.id] ? 'Edit rule' : 'Review rule'}</button></div></article>`;
       })
       .join('') || '<p>No matching items.</p>'
   }</div>`;

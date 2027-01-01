@@ -5,7 +5,7 @@ from pathlib import Path
 from contextlib import closing
 from zoneinfo import ZoneInfo
 from runtime import STATE, XERO, ENGINE as ENGINE_CODE, config
-from actuals import build, atomic_json
+from actuals import build, atomic_json, retain_forecast_baselines
 from modules import active
 from ledger import build_ledger
 from debt_history import backfill as backfill_debt_history
@@ -193,6 +193,7 @@ def main():
                         snapshot["direct_debit_settlements"][name] = observation[name]
             if observation.get("capital") and snapshot.get("direct_debit_settlements"):
                 snapshot["direct_debit_settlements"]["capital"] = observation["capital"]
+            snapshot = retain_forecast_baselines(snapshot, read("actuals.json", {}))
             build_ledger(ENGINE / "accounting.sqlite3", STATE, snapshot)
             # Keep available actuals usable while rate-limited monthly loan history resumes.
             atomic_json(STATE / "actuals.json", snapshot)

@@ -281,7 +281,7 @@ if (!defined('CASHFLOW_ROOT')) {
     ><div
       ><h2>Give each item a rule.</h2
       ><p class="muted"
-        >Patterns from imported bank transactions are suggestions. Review them, change them, or exclude an item.</p
+        >Imported expense patterns are suggestions. Existing forecast assumptions stay fixed until you edit them; updated patterns are shown for review.</p
       ></div
     ><label
       >Find an item<input

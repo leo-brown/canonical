@@ -75,7 +75,7 @@
         ? `<div class="history-strip">${history.map(([m, v]) => `<div><span>${monthName(m)}</span><strong>${money(v)}</strong></div>`).join('')}</div>`
         : '';
       const frequencies = [
-        ['inherit', group ? 'Keep each item’s frequency' : 'Use suggested / inherited rule'],
+        ['inherit', group ? 'Keep each item’s frequency' : node.forecast_baseline ? 'Use saved / inherited assumption' : 'Use suggested / inherited rule'],
         ['monthly', 'Monthly'],
         ['quarterly', 'Quarterly'],
         ['annual', 'Yearly'],
@@ -120,6 +120,8 @@
           own.frequency || 'inherit',
         );
       const productControlled = income && state.plan.sales_model?.enabled;
+      if (!group && r.suggestion_changed)
+        html += `<p class="income-help">The forecast keeps its saved assumption. The latest imported pattern suggests <strong>${esc(node.suggestion.frequency)} · ${money(node.suggestion.base)}</strong> per occurrence. Review it below; it only changes the forecast when saved.</p><button type="button" id="review-imported-pattern">Review latest pattern</button>`;
       if (income) html += '<input type="hidden" name="sign" value="1">';
       else if (group)
         html += select(
@@ -440,6 +442,16 @@
       $('rule-form').elements.frequency.addEventListener('change', updateFields);
       $('rule-form').elements.growth_mode.addEventListener('change', updateFields);
       updateFields();
+      if ($('review-imported-pattern'))
+        $('review-imported-pattern').onclick = () => {
+          const f = $('rule-form').elements, suggested = node.suggestion;
+          f.frequency.value = suggested.frequency === 'review' ? 'excluded' : suggested.frequency;
+          f.base.value = suggested.base;
+          f.sign.value = suggested.sign;
+          f.anchor.value = suggested.anchor;
+          f.growth_mode.value = 'static';
+          updateFields();
+        };
       if ($('use-trend'))
         $('use-trend').onclick = () => {
           const f = $('rule-form').elements;

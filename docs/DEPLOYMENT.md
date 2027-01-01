@@ -30,6 +30,11 @@ Inactive or incomplete modules exit without provider requests. Active Monzo and 
 
 The Python standard library supplies runtime dependencies. Install timezone data where the operating system does not provide it.
 
+Xero refreshes retain inferred expense baselines in private actuals storage. A newly
+completed month can suggest a different amount or frequency; Expense Rules offers
+that pattern for review, and saving a rule applies it. Existing explicit rules win.
+Bank cash, transactions, receivables, tax and borrowing data continue to update.
+
 ## Updating and backups
 
 Update source from Git and run `python3 tools/check.py` before deployment. Never copy private data into the repository to move an installation. Back up the private configuration, state, cache and evidence separately, with suitable access controls.
