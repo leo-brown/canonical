@@ -15,15 +15,12 @@ require_once __DIR__ . '/lib/frontend-assets.php';
     ENT_QUOTES,
     'UTF-8',
 ); ?>"><title>Canonical · Cashflow</title>
-<?php foreach (cf_frontend_styles() as $style): ?>
-<link rel="stylesheet" href="<?php echo cf_asset($style); ?>">
-<?php endforeach; ?>
-<?php foreach (cf_frontend_scripts() as $script): ?>
-<script src="<?php echo cf_asset($script); ?>" defer></script>
-<?php endforeach; ?>
+<link rel="stylesheet" href="<?php echo cf_bundle_url('app-css'); ?>">
+<script src="<?php echo cf_bundle_url('app-js'); ?>" defer></script>
 </head><body>
 <?php require __DIR__ . '/views/header.php'; ?>
 <main><h1 class="visually-hidden">Canonical cashflow forecast</h1><span id="data-date" hidden></span>
+<p id="loading-status" class="basis" role="status">Loading your cashflow…</p>
 <div id="plexus-status" class="sync-status" role="status" hidden></div>
 <div id="sync-status" class="sync-status" role="status" hidden></div>
 <div id="data-warning" class="data-warning" role="status" hidden></div>

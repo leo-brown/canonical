@@ -6,3 +6,6 @@ RewriteRule (^|/)\. - [F,END]
 <FilesMatch "(?i)\.(?:json|md|py|sqlite3?|ini|key|env|log|zip)$">
 Require all denied
 </FilesMatch>
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE application/json application/javascript text/css text/html
+</IfModule>

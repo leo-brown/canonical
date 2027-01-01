@@ -100,6 +100,35 @@ function cf_settings_styles(): array
     return ['assets/css/dashboard.css', 'assets/css/settings.css'];
 }
 
+/** Serve the same ordered source files together, avoiding HTTP/1 request queues. */
+function cf_bundle_files(string $bundle): array
+{
+    return ['app-js' => cf_frontend_scripts(), 'app-css' => cf_frontend_styles()][$bundle] ?? [];
+}
+
+function cf_bundle_version(string $bundle): string
+{
+    $hash = hash_init('sha256');
+    foreach (cf_bundle_files($bundle) as $file) {
+        hash_update($hash, $file . "\0" . hash_file('sha256', dirname(__DIR__) . '/' . $file));
+    }
+    return substr(hash_final($hash), 0, 20);
+}
+
+function cf_bundle_url(string $bundle): string
+{
+    return htmlspecialchars(cf_base_path() . '/assets.php?bundle=' . $bundle . '&v=' . cf_bundle_version($bundle), ENT_QUOTES, 'UTF-8');
+}
+
+function cf_bundle_body(string $bundle): string
+{
+    $parts = [];
+    foreach (cf_bundle_files($bundle) as $file) {
+        $parts[] = '/* ' . $file . " */\n" . file_get_contents(dirname(__DIR__) . '/' . $file);
+    }
+    return implode($bundle === 'app-js' ? "\n;\n" : "\n", $parts);
+}
+
 /** Version each asset against its actual source file and respect subdirectory installs. */
 function cf_asset(string $file): string
 {

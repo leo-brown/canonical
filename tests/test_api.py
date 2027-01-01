@@ -82,6 +82,29 @@ class ModuleApi(unittest.TestCase):
         status, saved = self.request('rules',plan)
         self.assertEqual(status, 200, saved)
 
+    def test_dashboard_bundles_are_fixed_source_manifests(self):
+        with self.client.open(self.base+'/') as response:
+            html=response.read().decode()
+        self.assertEqual(len(re.findall(r'<script\s', html)), 1)
+        for bundle, mime in [('app-js','application/javascript'), ('app-css','text/css')]:
+            with self.client.open(self.base+'/assets.php?bundle='+bundle) as response:
+                body=response.read().decode()
+                self.assertTrue(response.headers['Content-Type'].startswith(mime))
+                self.assertNotIn('immutable', response.headers['Cache-Control'])
+            if bundle=='app-js':
+                self.assertLess(body.index('assets/js/financing/loan-math.js'), body.index('assets/js/workspace/dashboard.js'))
+                result=subprocess.run(['node','--check'],input=body,text=True,capture_output=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+            version=re.search(r'assets.php\?bundle='+bundle+r'&amp;v=([a-f0-9]+)',html)[1]
+            with self.client.open(self.base+'/assets.php?bundle='+bundle+'&v='+version) as response:
+                self.assertIn('private',response.headers['Cache-Control'])
+                self.assertIn('immutable',response.headers['Cache-Control'])
+        for bundle in ['../../config/canonical.example.json','unknown']:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.client.open(self.base+'/assets.php?bundle='+bundle)
+            self.assertEqual(error.exception.code,404)
+            error.exception.close()
+
     def test_disabled_modules_cannot_queue_work(self):
         status, modules=self.request('modules')
         self.assertEqual(status,200)

@@ -17,7 +17,7 @@ if root in args.output.resolve().parents:
 # Fail before creating an archive when a partial checkout would omit a required
 # page, deployment guide or a browser dependency. Never ship a quietly broken bundle.
 required = {
-    'index.php', 'settings.php', 'reconcile.php', 'integrations/monzo/category_catalog.json', 'README.md', 'INSTALL.md', 'tools/upgrade.py', 'lib/bootstrap.php',
+    'index.php', 'assets.php', 'settings.php', 'reconcile.php', 'integrations/monzo/category_catalog.json', 'README.md', 'INSTALL.md', 'tools/upgrade.py', 'lib/bootstrap.php',
     'lib/frontend-assets.php', 'docs/DEPLOYMENT.md',
     'config/canonical.example.json', 'config/sales-model.example.json',
 }
@@ -31,7 +31,7 @@ if missing:
 paths = [root / name for name in assets]
 for pattern in ['lib/*.php', 'lib/*.py', 'views/**/*.php', 'integrations/xero/*.py', 'integrations/monzo/*.py', 'integrations/monzo/category_catalog.json', 'oauth/*.php', 'config/*.example.json', 'config/presets/*.json', 'docs/*.md', 'tools/*.py']:
     paths.extend(root.glob(pattern))
-paths.extend(root/name for name in ['index.php','settings.php','reconcile.php','README.md','INSTALL.md'])
+paths.extend(root/name for name in ['index.php','assets.php','settings.php','reconcile.php','README.md','INSTALL.md'])
 manifest = {}
 with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(set(paths)):
@@ -53,6 +53,6 @@ with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED) as archive:
         manifest[name] = hashlib.sha256(body).hexdigest()
         archive.writestr(name, body)
     # Deployment authentication belongs to the web-server, never to a tenant build.
-    archive.writestr('.htaccess', 'Options -Indexes\nDirectoryIndex index.php\nRewriteEngine On\nRewriteRule ^(?:lib|tests|views|integrations|tools|config|docs)(?:/|$) - [F,END]\nRewriteRule (^|/)\\. - [F,END]\n<FilesMatch "(?i)\\.(?:json|md|py|sqlite3?|ini|key|env|log|zip)$">\nRequire all denied\n</FilesMatch>\n')
+    archive.writestr('.htaccess', 'Options -Indexes\nDirectoryIndex index.php\nRewriteEngine On\nRewriteRule ^(?:lib|tests|views|integrations|tools|config|docs)(?:/|$) - [F,END]\nRewriteRule (^|/)\\. - [F,END]\n<FilesMatch "(?i)\\.(?:json|md|py|sqlite3?|ini|key|env|log|zip)$">\nRequire all denied\n</FilesMatch>\n<IfModule mod_deflate.c>\nAddOutputFilterByType DEFLATE application/json application/javascript text/css text/html\n</IfModule>\n')
     archive.writestr('MANIFEST.json', json.dumps(manifest, indent=2))
 print(json.dumps({'archive':str(args.output),'source_files':len(manifest),'live_data_included':False,'credentials_included':False}))

@@ -1440,6 +1440,7 @@ if (!checksView && $('run-checks'))
     if (hasRequestedTab) modellingOpen = modellingTabs.has(activeTab);
     render();
     switchTab(activeTab);
+    $('loading-status')?.remove();
     if (savedView?.scroll) {
       fitForecastColumns(
         Number.isFinite(savedView.scroll.column)
@@ -1454,6 +1455,7 @@ if (!checksView && $('run-checks'))
     checkSync();
     checkPlexusSync();
   } catch (error) {
+    $('loading-status')?.remove();
     alertError(error);
     $('refresh').disabled = false;
   }

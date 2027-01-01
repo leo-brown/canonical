@@ -20,7 +20,7 @@ function cf_history_sources(): array
             glob(CASHFLOW_ROOT . '/integrations/monzo/*.py'),
             glob(CASHFLOW_ROOT . '/views/*.php'),
             glob(CASHFLOW_ROOT . '/views/dialogs/*.php'),
-            [CASHFLOW_ROOT . '/index.php', CASHFLOW_ROOT . '/.htaccess'],
+            [CASHFLOW_ROOT . '/index.php', CASHFLOW_ROOT . '/assets.php', CASHFLOW_ROOT . '/.htaccess'],
         )
         as $path
     ) {
